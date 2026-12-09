@@ -56,9 +56,9 @@ input.pre{font:16px Inter,sans-serif;min-height:44px;width:9.5em;padding:6px 10p
 <p class="mut" id="baseTxt" style="margin-top:12px">Solo necesitas el IFC: el Excel general ya viene incluido y sale actualizado.</p>
 <p id="estado" style="margin-top:14px">Cargando el lector de IFC…</p>
 <div id="error" class="err hide" role="alert"></div>
-<details id="detPre"><summary>Precios por m3 (puedes cambiarlos)</summary>
+<details id="detPre"><summary>Precios por unidad, m3 o m2 (puedes cambiarlos)</summary>
 <p class="mut">Son los valores guía de Castro. Si cambias uno, el presupuesto se recalcula al instante y el Excel descargado sale con tus precios. Quedan guardados en este navegador.</p>
-<div class="scroll"><table class="stack" id="tPre"><thead><tr><th>Elemento</th><th>Recurso</th><th>PUC</th><th>COP por m3</th></tr></thead><tbody></tbody></table></div>
+<div class="scroll"><table class="stack" id="tPre"><thead><tr><th>Elemento</th><th>Recurso</th><th>PUC</th><th>Unidad</th><th>COP por unidad</th></tr></thead><tbody></tbody></table></div>
 <div class="row" style="margin-top:10px"><button class="sec" id="bReset" type="button">Volver a los precios de Castro</button><span class="mut" id="preTxt"></span></div>
 </details>
 </div></section>
@@ -76,7 +76,7 @@ input.pre{font:16px Inter,sans-serif;min-height:44px;width:9.5em;padding:6px 10p
 <div id="avisos"></div>
 <h2>Por nivel</h2>
 <div class="pila" id="pila"></div>
-<details><summary>Ver cada cuenta de control</summary><div class="scroll"><table class="stack" id="tCC"><thead><tr><th>Cuenta de control</th><th>Nombre</th><th>Volumen m3</th><th>Costo COP</th></tr></thead><tbody></tbody></table></div></details>
+<details><summary>Ver cada cuenta de control</summary><div class="scroll"><table class="stack" id="tCC"><thead><tr><th>Cuenta de control</th><th>Nombre</th><th>Cantidad</th><th>Costo COP</th></tr></thead><tbody></tbody></table></div></details>
 <details><summary>Niveles del IFC frente a los del Excel</summary><div class="scroll"><table id="tNiv"><thead><tr><th>Nivel del IFC</th><th>Cota m</th></tr></thead><tbody></tbody></table></div>
 <p class="mut" style="margin-top:10px" id="nivExcel"></p></details>
 </div></section>
@@ -136,9 +136,9 @@ function pintar(r){
   if(est.length) av.push('<div class="warnb">Estas cuentas no vienen en el IFC y siguen con volumen ESTIMADO: '+est.map(c=>esc(c.id)).join(', ')+'. Cuando las modeles en Revit, se llenan solas.</div>');
   av.push('<p class="mut">'+r.deRevit+' elementos traían el parámetro Cuenta_Control de Revit; '+r.porCota+' se asignaron por tipo y altura.'+(r.sinVol?' '+r.sinVol+' elementos no traían volumen (marca "cantidades base" al exportar).':'')+' Esquema '+esc(r.schema)+'.</p>');
   $('avisos').innerHTML=av.join('');
-  const mx=Math.max(...r.porNivel.map(n=>n.vol),1);
-  $('pila').innerHTML=r.porNivel.slice().reverse().map(n=>'<div class="piso"><b>'+esc(n.nombre)+'</b><div class="bar"><i style="width:'+(n.vol/mx*100).toFixed(1)+'%"></i></div><span>'+f2(n.vol)+' m3 · $ '+f2(n.costo)+'</span></div>').join('');
-  $('tCC').tBodies[0].innerHTML=r.porCC.map(c=>'<tr><td>'+esc(c.id)+(c.estimado?'<span class="tag">estimado</span>':'')+'</td><td>'+esc(c.nombre)+'</td><td class="n">'+f2(c.vol)+'</td><td class="n">'+f2(c.costo)+'</td></tr>').join('');
+  const mx=Math.max(...r.porNivel.map(n=>n.costo),1);
+  $('pila').innerHTML=r.porNivel.slice().reverse().map(n=>'<div class="piso"><b>'+esc(n.nombre)+'</b><div class="bar"><i style="width:'+(n.costo/mx*100).toFixed(1)+'%"></i></div><span>'+(n.vol>0?f2(n.vol)+' m3 · ':'')+(n.area>0?f2(n.area)+' m2 · ':'')+'$ '+f2(n.costo)+'</span></div>').join('');
+  $('tCC').tBodies[0].innerHTML=r.porCC.map(c=>'<tr><td>'+esc(c.id)+(c.estimado?'<span class="tag">estimado</span>':'')+'</td><td>'+esc(c.nombre)+'</td><td class="n">'+f2(c.cant)+' '+esc(c.unidad)+'</td><td class="n">'+f2(c.costo)+'</td></tr>').join('');
   $('tNiv').tBodies[0].innerHTML=r.pisos.map(p=>'<tr><td>'+esc(p.nombre)+'</td><td class="n">'+f2(p.cota)+'</td></tr>').join('');
   $('nivExcel').textContent='Niveles del Excel: '+r.niveles.map(n=>n.ID_Nivel+' '+n.Nombre_Nivel+' de '+f2(n.Cota_Inferior_m)+' a '+f2(n.Cota_Superior_m)+' m').join(' · ')+'. Si tu edificio tiene otras alturas, hay que ajustar la hoja Niveles de la plantilla.';
   $('secRes').classList.remove('hide'); $('secDet').classList.remove('hide');
@@ -149,9 +149,9 @@ function pintarPrecios(){
   for(const a of apuBase){
     const tr=document.createElement('tr'); const v=precios[a.id]!=null?precios[a.id]:a.valor;
     const c=(t)=>{const td=document.createElement('td');td.textContent=t;return td};
-    tr.append(c(a.nombreEl),c(a.desc),c(a.puc));
+    tr.append(c(a.nombreEl),c(a.desc),c(a.puc),c(a.unidad));
     const td=document.createElement('td'); const i=document.createElement('input');
-    i.type='number';i.step='0.01';i.min='0';i.className='pre'+(precios[a.id]!=null?' mod':'');i.value=v;i.dataset.id=a.id;i.setAttribute('aria-label','Precio por m3: '+a.nombreEl+', '+a.desc);
+    i.type='number';i.step='0.01';i.min='0';i.className='pre'+(precios[a.id]!=null?' mod':'');i.value=v;i.dataset.id=a.id;i.setAttribute('aria-label','Precio por '+a.unidad+': '+a.nombreEl+', '+a.desc);
     td.append(i);tr.append(td);tb.append(tr);
   }
   const n=Object.keys(precios).length; $('preTxt').textContent=n?n+' precio(s) cambiado(s).':'';

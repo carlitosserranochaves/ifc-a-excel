@@ -1,8 +1,8 @@
 /* Núcleo: leer IFC con web-ifc, clasificar por cuenta de control y escribir el Excel (JSZip). */
 const Core = (function () {
   const TOL = 0.10;
-  const ENTS = ['IFCFOOTING','IFCCOLUMN','IFCBEAM','IFCWALL','IFCWALLSTANDARDCASE','IFCSLAB','IFCSTAIR','IFCSTAIRFLIGHT','IFCMEMBER','IFCRAMP','IFCRAMPFLIGHT'];
-  const PRETTY = {IFCFOOTING:'IfcFooting',IFCCOLUMN:'IfcColumn',IFCBEAM:'IfcBeam',IFCWALL:'IfcWall',IFCWALLSTANDARDCASE:'IfcWall',IFCSLAB:'IfcSlab',IFCSTAIR:'IfcStair',IFCSTAIRFLIGHT:'IfcStairFlight',IFCMEMBER:'IfcMember',IFCRAMP:'IfcRamp',IFCRAMPFLIGHT:'IfcRampFlight'};
+  const ENTS = ['IFCFOOTING','IFCCOLUMN','IFCBEAM','IFCWALL','IFCWALLSTANDARDCASE','IFCSLAB','IFCSTAIR','IFCSTAIRFLIGHT','IFCMEMBER','IFCRAMP','IFCRAMPFLIGHT','IFCROOF'];
+  const PRETTY = {IFCFOOTING:'IfcFooting',IFCCOLUMN:'IfcColumn',IFCBEAM:'IfcBeam',IFCWALL:'IfcWall',IFCWALLSTANDARDCASE:'IfcWall',IFCSLAB:'IfcSlab',IFCSTAIR:'IfcStair',IFCSTAIRFLIGHT:'IfcStairFlight',IFCMEMBER:'IfcMember',IFCRAMP:'IfcRamp',IFCROOF:'IfcRoof',IFCRAMPFLIGHT:'IfcRampFlight'};
 
   const val = v => (v && typeof v === 'object' && 'value' in v) ? v.value : v;
   const refs = v => (Array.isArray(v) ? v : (v ? [v] : [])).map(val);
@@ -33,17 +33,23 @@ const Core = (function () {
       const r = get(id); let n = null; try { n = val(get(val(r.RelatingType)).Name); } catch (e) {}
       for (const e of refs(r.RelatedObjects)) tipoDe[e] = n;
     }
-    const volDe = {}, ccDe = {};
+    const volDe = {}, ccDe = {}, areaDe = {}, areaMuro = {};
     for (const id of lst(api.GetLineIDsWithType(m, W.IFCRELDEFINESBYPROPERTIES))) {
       const r = get(id); let d; try { d = get(val(r.RelatingPropertyDefinition)); } catch (e) { continue; }
       const objs = refs(r.RelatedObjects);
       if (d.Quantities) {
-        let net = null, gross = null;
+        let net = null, gross = null, aNet = null, aGross = null, wNet = null, wGross = null;
         for (const q of refs(d.Quantities)) { let ql; try { ql = get(q); } catch (e) { continue; }
-          if (ql.VolumeValue == null) continue; const n = String(val(ql.Name) || ''); const v = Number(val(ql.VolumeValue));
-          if (/net/i.test(n)) net = v; else if (gross == null) gross = v; }
+          const n = String(val(ql.Name) || '');
+          if (ql.VolumeValue != null) { const v = Number(val(ql.VolumeValue)); if (/net/i.test(n)) net = v; else if (gross == null) gross = v; }
+          else if (ql.AreaValue != null) { const v = Number(val(ql.AreaValue));
+            if (/^NetSideArea$/i.test(n)) wNet = v; else if (/^GrossSideArea$/i.test(n)) wGross = v;
+            else if (/^NetArea$/i.test(n)) aNet = v; else if (/^GrossArea$/i.test(n)) aGross = v; } }
         const v = net != null ? net : gross;
         if (v != null) for (const o of objs) if (volDe[o] == null) volDe[o] = v;
+        const a = aNet != null ? aNet : aGross, w = wNet != null ? wNet : wGross;
+        if (a != null) for (const o of objs) if (areaDe[o] == null) areaDe[o] = a;
+        if (w != null) for (const o of objs) if (areaMuro[o] == null) areaMuro[o] = w;
       } else if (d.HasProperties) {
         for (const p of refs(d.HasProperties)) { let pl; try { pl = get(p); } catch (e) { continue; }
           if (val(pl.Name) === 'Cuenta_Control' && pl.NominalValue) for (const o of objs) ccDe[o] = String(val(pl.NominalValue)).trim(); }
@@ -71,14 +77,16 @@ const Core = (function () {
         const l = get(id); visto.add(id);
         let ent = PRETTY[E];
         const p = padre[id]; let pl = null; try { pl = p ? api.GetLine(m, p, false) : null; } catch (e) {}
-        const pType = pl ? api.GetNameFromTypeCode(pl.type) : '';
+        const pType = pl ? String(api.GetNameFromTypeCode(pl.type)).toUpperCase() : '';
         if (/^IFC(STAIR|RAMP)$/.test(pType)) ent = 'IfcStair';
-        if ((E === 'IFCSTAIR' || E === 'IFCRAMP') && conPartes.has(id)) continue; // se cuentan sus partes
+        if (/^IFCROOF$/.test(pType) || E === 'IFCROOF') ent = 'IfcRoof';
+        if ((E === 'IFCSTAIR' || E === 'IFCRAMP' || E === 'IFCROOF') && conPartes.has(id)) continue; // se cuentan sus partes
         const vol = volDe[id] || 0;
+        const area = (ent === 'IfcWall' ? (areaMuro[id] ?? areaDe[id]) : (areaDe[id] ?? areaMuro[id])) || 0;
         const box = bb[id] || (p && bb[p]) || null;
         const sto = pisoDe[id] || (p ? pisoDe[p] : null) || '';
         const cotaPiso = (pisos.find(s => s.nombre === sto) || {}).cota || 0;
-        elems.push({ id, ent, entIfc: PRETTY[E], tipo: tipoDe[id] || val(l.ObjectType) || val(l.Name) || PRETTY[E], vol,
+        elems.push({ id, ent, entIfc: PRETTY[E], tipo: tipoDe[id] || val(l.ObjectType) || val(l.Name) || PRETTY[E], vol, area,
           zmin: box ? box[0] : cotaPiso, zmax: box ? box[1] : cotaPiso, sinGeom: !box, piso: sto,
           cc: ccDe[id] || (p ? ccDe[p] : null) || null });
       }
@@ -148,17 +156,21 @@ const Core = (function () {
     const porBase = (el, z) => { const c = (porElem[el] || []).filter(n => N[n]).sort((a, b) => inf(a) - inf(b)); let s = c[0] || null; for (const n of c) if (z + TOL >= inf(n)) s = n; return s; };
     const n0 = niveles.find(n => n.ID_Nivel === 'N0'); const topeCim = (n0 ? Number(n0.Cota_Superior_m) : 0) + TOL;
     const n1ctp = (porElem.CTP || [])[0] || 'N1';
+    const n7inf = N.N7 ? inf('N7') - TOL : Infinity; const niv7 = el => (porElem[el] || [])[0] || 'N7';
     return function (e) {
       const t = String(e.tipo).toUpperCase(), ent = e.ent;
       if (ent === 'IfcStair' || ent === 'IfcStairFlight' || ent === 'IfcRamp' || ent === 'IfcRampFlight' || /ESCALERA|STAIR/.test(t)) return ['ESC', porBase('ESC', e.zmin)];
       if (ent === 'IfcFooting') return ['ZAP', 'N0'];
-      if (ent === 'IfcWall') return ['MUR', 'N0'];
+      if (ent === 'IfcRoof') return ['CUB', niv7('CUB')];
+      if (ent === 'IfcWall') return e.zmin >= n7inf ? ['CUL', niv7('CUL')] : ['MUR', 'N0'];
       if (ent === 'IfcColumn') {
+        if (e.zmin >= n7inf) return ['VAM', niv7('VAM')];
         if (/C-1A\b/.test(t)) return ['DAD', 'N0'];
         if (/C-1\b/.test(t) || e.zmax <= topeCim) return ['PED', 'N0'];
         return ['COL', porTope('COL', e.zmax)];
       }
       if (ent === 'IfcBeam' || ent === 'IfcMember') {
+        if (e.zmin >= n7inf) return ['VAM', niv7('VAM')];
         if (e.zmax <= topeCim) return ['VCI', 'N0'];
         if (/VGTA|VIGUETA/.test(t)) return ['PLA', porTope('PLA', e.zmax)];
         return ['VAE', porTope('VAE', e.zmax)];
@@ -173,17 +185,17 @@ const Core = (function () {
     const clas = clasificador(niveles, cuentas);
     const G = new Map(); let deRevit = 0, porCota = 0;
     for (const e of elems) {
-      if (!(e.vol > 0)) continue;
+      if (!(e.vol > 0 || e.area > 0)) continue;
       let cc, fuente;
       if (e.cc && ids.has(e.cc)) { cc = e.cc; fuente = 'Parámetro Cuenta_Control de Revit'; deRevit++; }
       else { const [el, nv] = clas(e); cc = el && nv ? `CC-${nv}-${el}` : null; if (!ids.has(cc)) cc = 'SIN-CLASIFICAR'; fuente = 'Clasificado por tipo IFC y cota'; porCota++; }
       const k = cc + '|' + e.tipo + '|' + e.ent;
-      if (!G.has(k)) G.set(k, { cc, tipo: e.tipo, ent: e.ent, n: 0, vol: 0, zmin: 1e9, zmax: -1e9, pisos: new Set(), fuentes: new Set() });
-      const g = G.get(k); g.n++; g.vol += e.vol; g.zmin = Math.min(g.zmin, e.zmin); g.zmax = Math.max(g.zmax, e.zmax); if (e.piso) g.pisos.add(e.piso); g.fuentes.add(fuente);
+      if (!G.has(k)) G.set(k, { cc, tipo: e.tipo, ent: e.ent, n: 0, vol: 0, area: 0, zmin: 1e9, zmax: -1e9, pisos: new Set(), fuentes: new Set() });
+      const g = G.get(k); g.n++; g.vol += e.vol; g.area += e.area; g.zmin = Math.min(g.zmin, e.zmin); g.zmax = Math.max(g.zmax, e.zmax); if (e.piso) g.pisos.add(e.piso); g.fuentes.add(fuente);
     }
     const cmap = Object.fromEntries(cuentas.map(c => [c.ID_Cuenta_Control, c]));
     const filas = [...G.values()].map(g => [g.cc, cmap[g.cc]?.ID_Actividad || '', cmap[g.cc]?.ID_Nivel || '', g.tipo, g.ent, [...g.pisos].sort().join(', '),
-      +g.zmin.toFixed(2), +g.zmax.toFixed(2), g.n, +g.vol.toFixed(3), `IFC ${ifcNombre} (${[...g.fuentes].sort().join('; ')})`]);
+      +g.zmin.toFixed(2), +g.zmax.toFixed(2), g.n, +g.vol.toFixed(3), +g.area.toFixed(2), `IFC ${ifcNombre} (${[...g.fuentes].sort().join('; ')})`]);
     return { filas, deRevit, porCota };
   }
 
@@ -227,7 +239,7 @@ const Core = (function () {
     }
     // precios editados en la página -> hoja APU_PUC
     if (hojaAPU && precios && Object.keys(precios).length) {
-      const cv = colLet(hojaAPU.enc.indexOf('Valor_Unitario_COP_m3') + 1);
+      const cv = colLet(hojaAPU.enc.indexOf('Valor_Unitario_COP') + 1);
       let y = hojaAPU.xml;
       y = y.replace(/<row\b[^>]*\br="(\d+)"[^>]*>([\s\S]*?)<\/row>/g, (full, rn, inner) => {
         if (rn === '1') return full;
@@ -260,7 +272,8 @@ const Core = (function () {
     const crono = await leerHoja(L, 'Cronograma'), catPuc = await leerHoja(L, 'Cat_PUC'), elems = await leerHoja(L, 'Elementos');
     const descEl = Object.fromEntries(elems.datos.map(e => [e.ID_Elemento, e.Descripcion_Item]));
     const cm = Object.fromEntries(cuentas.map(c => [c.ID_Cuenta_Control, c]));
-    const vol = Object.fromEntries(porCC.map(c => [c.id, c.vol]));
+    const vol = Object.fromEntries(porCC.map(c => [c.id, c.cant]));
+    const uni = Object.fromEntries(elems.datos.map(e => [e.ID_Elemento, e.Unidad || 'm3']));
     const valor = r => precios[r.id] != null ? Number(precios[r.id]) : r.valor;
     const precioEl = {}; for (const r of apuRows) precioEl[r.el] = (precioEl[r.el] || 0) + valor(r);
     const precioCC = id => precioEl[cm[id].ID_Elemento] || 0;
@@ -268,7 +281,7 @@ const Core = (function () {
     // cronograma: mismas reglas de las fórmulas del Excel
     const info = {}; const filasCr = [];
     for (const r of crono.datos) {
-      const v = vol[r.ID_Cuenta_Control] || 0, prod = Number(r.Produccion_m3_dia) || 1, cuad = Number(r.Cuadrillas) || 1;
+      const v = vol[r.ID_Cuenta_Control] || 0, prod = Number(r.Produccion_dia) || 1, cuad = Number(r.Cuadrillas) || 1;
       const dur = Math.max(1, Math.ceil(+(v / (prod * cuad)).toFixed(9)));
       let ini = 1; const preds = [];
       for (let j = 1; j <= 3; j++) {
@@ -290,7 +303,7 @@ const Core = (function () {
     });
     archivos['tabla_edt.csv'] = csv(['Código EDT', 'Nivel', 'Cuenta Control', 'Centro Costo ERP', 'OmniClass Tabla 21', 'Descripción del Paquete de Trabajo'], edt);
     archivos['tabla_presupuesto.csv'] = csv(['Ítem', 'Cuenta Control', 'Centro Costo ERP', 'Descripción (Concreto, acero y formaleta)', 'Unidad', 'Cantidad IFC', 'Precio Unitario', 'Costo Total (BAC)'],
-      cuentas.map(c => { const id = c.ID_Cuenta_Control, v = vol[id] || 0; return [id, id, id, descEl[c.ID_Elemento] || c.Nombre_Cuenta_Control, 'm3', d2(v), d2(precioCC(id)), d2(v * precioCC(id))]; }));
+      cuentas.map(c => { const id = c.ID_Cuenta_Control, v = vol[id] || 0; return [id, id, id, descEl[c.ID_Elemento] || c.Nombre_Cuenta_Control, uni[c.ID_Elemento] || 'm3', d2(v), d2(precioCC(id)), d2(v * precioCC(id))]; }));
     archivos['tabla_cronograma.csv'] = csv(['ID Actividad', 'Cuenta Control', 'OmniClass 21', 'Actividad', 'Predecesora', 'Inicio', 'Fin', 'Duración', 'Valor Planificado (PV)'], filasCr);
     archivos['tabla_puc_construccion.csv'] = csv(['Código PUC', 'Clase PUC', 'Nombre Cuenta Contable', 'Tabla OmniClass Equivalente', 'Código OmniClass', 'Afecta AC', 'Regla de Imputación en Obra'],
       catPuc.datos.map(r => [r.Codigo_PUC, r.Clase_PUC, r.Nombre_Cuenta_PUC, r.Tabla_OmniClass_Equivalente, r.Codigo_OmniClass_Recurso, r.Afecta_AC_Directo, r.Regla_Imputacion_Obra]));
@@ -313,7 +326,8 @@ const Core = (function () {
     const L = await abrirLibro(JSZip, buf);
     const apu = await leerHoja(L, 'APU_PUC'), el = await leerHoja(L, 'Elementos');
     const nombres = Object.fromEntries(el.datos.map(e => [e.ID_Elemento, e.Nombre_Elemento]));
-    return apu.datos.map(r => ({ id: r.ID_APU, el: r.ID_Elemento, nombreEl: nombres[r.ID_Elemento] || r.ID_Elemento, puc: String(r.Codigo_PUC), desc: r.Descripcion_Recurso_APU, valor: Number(r.Valor_Unitario_COP_m3) || 0 }));
+    const unidadDe = Object.fromEntries(el.datos.map(e => [e.ID_Elemento, e.Unidad]));
+    return apu.datos.map(r => ({ id: r.ID_APU, el: r.ID_Elemento, nombreEl: nombres[r.ID_Elemento] || r.ID_Elemento, puc: String(r.Codigo_PUC), desc: r.Descripcion_Recurso_APU, unidad: unidadDe[r.ID_Elemento] || 'm3', valor: Number(r.Valor_Unitario_COP) || 0 }));
   }
 
   async function procesar({ api, W, JSZip, ifcBytes, ifcNombre, xlsxBuf, progreso, precios, ifcData }) {
@@ -321,11 +335,13 @@ const Core = (function () {
     const L = await abrirLibro(JSZip, xlsxBuf);
     const niv = await leerHoja(L, 'Niveles'), cc = await leerHoja(L, 'Cuentas_Control'), ra = await leerHoja(L, 'Revit_Asignacion');
     const apuH = await leerHoja(L, 'APU_PUC');
+    const eleH = await leerHoja(L, 'Elementos');
+    const unidadEl = Object.fromEntries(eleH.datos.map(e => [e.ID_Elemento, String(e.Unidad || 'm3')]));
     const ifc = ifcData || await leerIfc(api, W, ifcBytes, progreso);
     progreso && progreso('Asignando cuentas de control…');
     if (!ifc.elems.length) throw new Error('El IFC no trae zapatas, columnas, vigas, muros, losas ni escaleras con geometría.');
-    const conVol = ifc.elems.filter(e => e.vol > 0).length;
-    if (!conVol) throw new Error('El IFC no trae volúmenes. En Revit, al exportar, marca "Exportar cantidades base" (Qto).');
+    const conVol = ifc.elems.filter(e => e.vol > 0 || e.area > 0).length;
+    if (!conVol) throw new Error('El IFC no trae cantidades (volúmenes ni áreas). En Revit, al exportar, marca "Exportar cantidades base" (Qto).');
     const { filas, deRevit, porCota } = agrupar(ifc.elems, niv.datos, cc.datos, ifcNombre);
     const conV = new Set(filas.map(f => f[0]));
     const estimados = ra.datos.filter(r => String(r.Fuente || '').startsWith('ESTIMADO') && !conV.has(r.ID_Cuenta_Control));
@@ -338,16 +354,16 @@ const Core = (function () {
     const salida = await escribir(L, ra, cc, filas, tiposPorCC, apuH, precios);
     // resumen
     const precioEl = {};
-    for (const r of apuH.datos) { const v = precios[r.ID_APU] != null ? Number(precios[r.ID_APU]) : Number(r.Valor_Unitario_COP_m3); precioEl[r.ID_Elemento] = (precioEl[r.ID_Elemento] || 0) + (v || 0); }
-    const vol = {}; for (const f of filas) vol[f[0]] = (vol[f[0]] || 0) + (Number(f[9]) || 0);
-    const porCC = cc.datos.map(c => ({ id: c.ID_Cuenta_Control, nivel: c.ID_Nivel, nombre: c.Nombre_Cuenta_Control, vol: vol[c.ID_Cuenta_Control] || 0,
-      costo: (vol[c.ID_Cuenta_Control] || 0) * (precioEl[c.ID_Elemento] || 0), estimado: estimados.some(r => r.ID_Cuenta_Control === c.ID_Cuenta_Control) }));
-    const porNivel = niv.datos.map(n => { const cs = porCC.filter(c => c.nivel === n.ID_Nivel); return { id: n.ID_Nivel, nombre: n.Nombre_Nivel, vol: cs.reduce((s, c) => s + c.vol, 0), costo: cs.reduce((s, c) => s + c.costo, 0) }; });
+    for (const r of apuH.datos) { const v = precios[r.ID_APU] != null ? Number(precios[r.ID_APU]) : Number(r.Valor_Unitario_COP); precioEl[r.ID_Elemento] = (precioEl[r.ID_Elemento] || 0) + (v || 0); }
+    const volF = {}, areaF = {}; for (const f of filas) { volF[f[0]] = (volF[f[0]] || 0) + (Number(f[9]) || 0); areaF[f[0]] = (areaF[f[0]] || 0) + (Number(f[10]) || 0); }
+    const porCC = cc.datos.map(c => { const u = unidadEl[c.ID_Elemento] || 'm3', q = (u === 'm2' ? areaF : volF)[c.ID_Cuenta_Control] || 0; return { id: c.ID_Cuenta_Control, nivel: c.ID_Nivel, nombre: c.Nombre_Cuenta_Control, cant: q, unidad: u, vol: u === 'm3' ? q : 0, area: u === 'm2' ? q : 0,
+      costo: q * (precioEl[c.ID_Elemento] || 0), estimado: estimados.some(r => r.ID_Cuenta_Control === c.ID_Cuenta_Control) }; });
+    const porNivel = niv.datos.map(n => { const cs = porCC.filter(c => c.nivel === n.ID_Nivel); return { id: n.ID_Nivel, nombre: n.Nombre_Nivel, vol: cs.reduce((s, c) => s + c.vol, 0), area: cs.reduce((s, c) => s + c.area, 0), costo: cs.reduce((s, c) => s + c.costo, 0) }; });
     const sin = filas.filter(f => f[0] === 'SIN-CLASIFICAR').map(f => ({ tipo: f[3], ent: f[4], n: f[8], vol: f[9], zmin: f[6], zmax: f[7] }));
-    const apuRows = apuH.datos.map(r => ({ id: r.ID_APU, el: r.ID_Elemento, puc: String(r.Codigo_PUC), desc: r.Descripcion_Recurso_APU, valor: Number(r.Valor_Unitario_COP_m3) || 0 }));
+    const apuRows = apuH.datos.map(r => ({ id: r.ID_APU, el: r.ID_Elemento, puc: String(r.Codigo_PUC), desc: r.Descripcion_Recurso_APU, valor: Number(r.Valor_Unitario_COP) || 0 }));
     const gen = await generarCsv(JSZip, L, { cuentas: cc.datos, niveles: niv.datos, porCC, apuRows, precios, ifcNombre });
     return { salida, csvZip: gen.zip, csvInfo: gen.info, ifcData: ifc, resumen: { ignorados: ifc.ignorados || [], preciosCambiados: Object.keys(precios).length, schema: ifc.schema, pisos: ifc.pisos, niveles: niv.datos, nElem: ifc.elems.length, deRevit, porCota, porCC, porNivel, sin,
-      sinVol: ifc.elems.filter(e => !(e.vol > 0)).length, volSin: sin.reduce((s, x) => s + x.vol, 0) } };
+      sinVol: ifc.elems.filter(e => !(e.vol > 0 || e.area > 0)).length, volSin: sin.reduce((s, x) => s + x.vol, 0) } };
   }
   return { procesar, leerPlantilla };
 })();
