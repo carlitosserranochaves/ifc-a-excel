@@ -319,7 +319,8 @@ const Core = (function () {
     const z = new JSZip();
     for (const [k, t] of Object.entries(archivos)) z.file(k, t);
     z.file('LEEME.txt', `Archivos para la página de Control Integrado de Obra (BIM + PUC).\r\nGenerados desde el IFC: ${ifcNombre}\r\nUTF-8, separador coma, sin BOM.\r\n\r\nCuenta Control = ID_Cuenta_Control del Excel (CC-<nivel>-<elemento>), el mismo valor del parámetro Cuenta_Control de Revit.\r\nCentro Costo ERP y Ítem repiten ese mismo ID porque en Revit solo se usan Cuenta_Control e ID_Actividad.\r\nLa EDT es mínima: obra > piso > cuenta de control.\r\nNo incluye tabla_auxiliar_contable_puc.csv: son costos reales causados y no salen del modelo.\r\ntabla_puente_apu_puc.csv: nombre propuesto, la página no indica el nombre de ese archivo.\r\n`);
-    return { zip: await z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }), archivos, info };
+    const cronoOut = filasCr.map(f => ({ act: f[0], cc: f[1], nombre: f[3], ini: f[5], fin: f[6], dur: f[7], pv: Number(f[8]) || 0 }));
+    return { zip: await z.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }), archivos, info, crono: cronoOut };
   }
 
   async function leerPlantilla(JSZip, buf) {
@@ -362,7 +363,12 @@ const Core = (function () {
     const sin = filas.filter(f => f[0] === 'SIN-CLASIFICAR').map(f => ({ tipo: f[3], ent: f[4], n: f[8], vol: f[9], zmin: f[6], zmax: f[7] }));
     const apuRows = apuH.datos.map(r => ({ id: r.ID_APU, el: r.ID_Elemento, puc: String(r.Codigo_PUC), desc: r.Descripcion_Recurso_APU, valor: Number(r.Valor_Unitario_COP) || 0 }));
     const gen = await generarCsv(JSZip, L, { cuentas: cc.datos, niveles: niv.datos, porCC, apuRows, precios, ifcNombre });
-    return { salida, csvZip: gen.zip, csvInfo: gen.info, ifcData: ifc, resumen: { ignorados: ifc.ignorados || [], preciosCambiados: Object.keys(precios).length, schema: ifc.schema, pisos: ifc.pisos, niveles: niv.datos, nElem: ifc.elems.length, deRevit, porCota, porCC, porNivel, sin,
+    const catP = await leerHoja(L, 'Cat_PUC'); const nomP = Object.fromEntries(catP.datos.map(r => [String(r.Codigo_PUC), r.Nombre_Cuenta_PUC]));
+    const qCC = Object.fromEntries(porCC.map(c => [c.id, c.cant])), elDe = Object.fromEntries(cc.datos.map(c => [c.ID_Cuenta_Control, c.ID_Elemento]));
+    const pucTot = {}, pucNiv = {};
+    for (const c of porCC) for (const a of apuRows.filter(a => a.el === elDe[c.id])) { const v = (precios[a.id] != null ? Number(precios[a.id]) : a.valor) * c.cant; pucTot[a.puc] = (pucTot[a.puc] || 0) + v; (pucNiv[c.nivel] = pucNiv[c.nivel] || {})[a.puc] = ((pucNiv[c.nivel] || {})[a.puc] || 0) + v; }
+    const porPuc = Object.keys(pucTot).sort().map(p => ({ puc: p, nombre: nomP[p] || p, costo: pucTot[p] }));
+    return { salida, csvZip: gen.zip, csvInfo: gen.info, ifcData: ifc, resumen: { crono: gen.crono, porPuc, pucNiv, modulo: 'Estructural', ignorados: ifc.ignorados || [], preciosCambiados: Object.keys(precios).length, schema: ifc.schema, pisos: ifc.pisos, niveles: niv.datos, nElem: ifc.elems.length, deRevit, porCota, porCC, porNivel, sin,
       sinVol: ifc.elems.filter(e => !(e.vol > 0 || e.area > 0)).length, volSin: sin.reduce((s, x) => s + x.vol, 0) } };
   }
   return { procesar, leerPlantilla };

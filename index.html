@@ -1,86 +1,101 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>IFC a Excel de obra</title>
-<meta name="claude:search" content="Herramienta que lee un modelo IFC exportado de Revit y actualiza un Excel de control de obra por niveles. Se sube el IFC, la página asigna cada elemento a su cuenta de control por piso, muestra volúmenes y presupuesto por nivel y descarga el Excel actualizado. Es como un conversor BIM a presupuesto.">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<meta name="claude:search" content="Herramienta que lee un modelo IFC exportado de Revit y genera el Excel de control de obra por niveles y los CSV para la página de Oscar: cuentas de control, presupuesto, cronograma, PUC y OmniClass, con gráficos interactivos. Autor: Carlos Arturo Serrano Chaves.">
 <style>
-/* VOICE: herramienta de obra clara y directa, en español sencillo
-   IDEA: una hoja de corte de obra: sube el modelo, sale el presupuesto por piso
-   PICTURE: el edificio dibujado como pila de niveles con su volumen y costo
-   COLOUR and TYPE: blanco, tinta #0b0b10, verde señal #00a862 en la banda del resultado; Space Grotesk + Inter
-   LAYOUT: zona de carga arriba, resultado grande, pila de niveles, tablas abajo */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e8f5ee);--mut:light-dark(#5b6168,#9fb5a9);--line:light-dark(#e3e6e8,#1f3529);--g:#00a862;--mist:light-dark(#eafaf2,#0d241a);--warn:light-dark(#b42318,#ff8a80);--warnbg:light-dark(#fdecea,#2a1210)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+/* DISEÑO PROVISIONAL: todos los colores están en estas variables para reestilizar con la plantilla del Semillero de Gestión de Proyectos */
+:root{--c1:#1e5b3a;--c2:#c98b2b;--c3:#3e6b8a;--ink:#17201b;--mut:#5d6a62;--line:#dde3de;--bg:#f5f7f5;--card:#ffffff;--soft:#e8f0ea;--warn:#a4301f;--warnbg:#fbeceb;--font:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
-.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
-h1{font:700 clamp(32px,5vw,48px)/1.05 'Space Grotesk',sans-serif;margin:0 0 10px;text-wrap:balance}
-h2{font:700 24px/1.2 'Space Grotesk',sans-serif;margin:0 0 14px}
-p{margin:0 0 12px;max-width:70ch}.mut{color:var(--mut)}
-.drop{border:2px dashed var(--g);border-radius:14px;background:var(--mist);padding:28px;display:grid;gap:12px;justify-items:start;cursor:pointer}
-.drop.on{background:light-dark(#d4f5e3,#123524)}
-.drop b{font:700 20px 'Space Grotesk',sans-serif}
-button,.btn{font:600 16px Inter,sans-serif;min-height:44px;padding:10px 18px;border-radius:10px;border:0;background:var(--g);color:#fff;cursor:pointer}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--font)}
+header{background:var(--c1);color:#fff;padding:22px max(5vw,16px) 0}
+.wrap{max-width:1240px;margin:0 auto}
+header h1{font:700 clamp(24px,3.4vw,34px)/1.15 var(--font);margin:0 0 4px}
+header .sub{opacity:.85;font-size:14px;margin:0 0 16px}
+.tabs{display:flex;gap:4px;flex-wrap:wrap}
+.tab{padding:10px 18px;border-radius:10px 10px 0 0;font-weight:600;font-size:15px;background:rgba(255,255,255,.12);color:#fff;border:0;cursor:default;min-height:44px}
+.tab.on{background:var(--bg);color:var(--c1)}.tab small{display:block;font-weight:400;font-size:11px;opacity:.8}
+main{padding:24px max(5vw,16px) 48px}
+h2{font:700 20px/1.2 var(--font);margin:0 0 12px;color:var(--c1)}
+p{margin:0 0 12px;max-width:75ch}.mut{color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:18px}
+.drop{border:2px dashed var(--c1);border-radius:12px;background:var(--soft);padding:24px;display:grid;gap:6px;justify-items:start;cursor:pointer}
+.drop.on{background:#d3e6d9}.drop b{font-size:18px;color:var(--c1)}
+button{font:600 15px var(--font);min-height:44px;padding:10px 18px;border-radius:10px;border:0;background:var(--c1);color:#fff;cursor:pointer}
 button.sec{background:transparent;color:var(--ink);border:1px solid var(--line)}
-button:focus-visible,.drop:focus-visible,summary:focus-visible{outline:3px solid var(--g);outline-offset:3px}
+button:focus-visible,.drop:focus-visible,summary:focus-visible,.chip:focus-visible{outline:3px solid var(--c2);outline-offset:2px}
 button[disabled]{opacity:.5;cursor:default}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-#estado{font-weight:600}
+#estado{font-weight:600;margin-top:12px}
 .err{background:var(--warnbg);color:var(--warn);border-radius:10px;padding:12px 16px;margin-top:14px}
-.res{background:var(--g);color:#fff}
-.big{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px 32px}
-.k{font:700 clamp(28px,3.6vw,42px)/1.05 'Space Grotesk',sans-serif;white-space:nowrap}.kl{opacity:.9;font-size:14px}
-.pila{display:grid;gap:6px;margin-top:18px}
-.piso{display:grid;grid-template-columns:minmax(0,7.5em) minmax(0,1fr) 15em;gap:10px;align-items:center}
-.bar{height:28px;background:var(--mist);border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--g)}
-.piso span{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right;font-size:14px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:14px;margin-bottom:18px}
+.kpi{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--c1);border-radius:12px;padding:14px 16px}
+.kpi:nth-child(2){border-left-color:var(--c2)}.kpi:nth-child(3){border-left-color:var(--c3)}.kpi:nth-child(4){border-left-color:#6e8b74}
+.kpi b{display:block;font:700 clamp(22px,2.6vw,30px)/1.1 var(--font);white-space:nowrap}.kpi span{font-size:13px;color:var(--mut)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;min-height:36px;padding:6px 14px;font-size:14px;font-weight:600}
+.chip.on{background:var(--c1);color:#fff;border-color:var(--c1)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:18px}
+svg{width:100%;height:auto;display:block}svg text{font:12px var(--font);fill:var(--mut)}
+.bar,.seg,.gb{cursor:pointer}.bar:hover,.seg:hover,.gb:hover{opacity:.8}
+#gDon svg{max-width:300px;margin:0 auto}.leg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mut);margin-top:6px}.leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+#tip{position:fixed;z-index:9;pointer-events:none;background:#17201b;color:#fff;font-size:13px;padding:7px 10px;border-radius:8px;max-width:280px;display:none;line-height:1.35}
 table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
-th{font-weight:600;color:var(--mut)}td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+th{font-weight:600;color:var(--mut);background:var(--soft)}td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tag{font-size:12px;border:1px solid var(--line);border-radius:6px;padding:1px 6px;margin-left:6px}
 .warnb{border-left:4px solid var(--warn);padding:10px 14px;background:var(--warnbg);border-radius:8px;margin:12px 0}
-.okb{border-left:4px solid var(--g);padding:10px 14px;background:var(--mist);border-radius:8px;margin:12px 0}
-details{margin-top:14px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.okb{border-left:4px solid var(--c1);padding:10px 14px;background:var(--soft);border-radius:8px;margin:12px 0}
+details{margin-top:12px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
 .scroll{overflow-x:auto}.hide{display:none}
-@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}.piso{grid-template-columns:minmax(0,5em) minmax(0,1fr)}.piso span{grid-column:1/-1;text-align:left}}
-input.pre{font:16px Inter,sans-serif;min-height:44px;width:9.5em;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);text-align:right}input.pre.mod{border-color:var(--g);background:var(--mist)}input.pre:focus-visible{outline:3px solid var(--g);outline-offset:2px}
-@media(prefers-reduced-motion:no-preference){.bar i{transition:width .6s ease}}
+input.pre{font:15px var(--font);min-height:40px;width:10em;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);text-align:right}input.pre.mod{border-color:var(--c2);background:#fbf3e4}
+footer{padding:0 max(5vw,16px) 28px;color:var(--mut);font-size:13px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
-<section class="band"><div class="wrap">
-<h1>Sube el IFC y descarga el Excel actualizado</h1>
-<p class="mut">La página lee el modelo exportado de Revit, asigna cada elemento a su cuenta de control por piso y llena la hoja Revit_Asignacion del Excel de entregables. El presupuesto, el cronograma, el PUC y las tablas por nivel se recalculan solos al abrir el archivo. Todo pasa en tu navegador: el IFC no se envía a ningún lado.</p>
-<label class="drop" id="drop" tabindex="0">
-  <b>Arrastra aquí el archivo .ifc</b>
-  <span class="mut">o haz clic para elegirlo</span>
-  <input type="file" id="fIfc" accept=".ifc" class="hide">
-</label>
-<p class="mut" id="baseTxt" style="margin-top:12px">Solo necesitas el IFC: el Excel general ya viene incluido y sale actualizado.</p>
-<p id="estado" style="margin-top:14px">Cargando el lector de IFC…</p>
+<header><div class="wrap">
+<h1>Control integrado de obra: del IFC al Excel y a los CSV</h1>
+<p class="sub">BIM + PUC Colombia · Autor: Carlos Arturo Serrano Chaves</p>
+<div class="tabs" role="tablist">
+<button class="tab on" role="tab" aria-selected="true">Estructural<small>activo</small></button>
+<button class="tab" role="tab" aria-selected="false" disabled title="Se activa con el IFC arquitectónico">Arquitectónico<small>preparado</small></button>
+<button class="tab" role="tab" aria-selected="false" disabled title="Se activa con el IFC hidráulico">Hidráulico<small>preparado</small></button>
+</div></div></header>
+<main><div class="wrap">
+<section class="card">
+<h2>1. Sube el IFC</h2>
+<p class="mut">Todo sale del modelo: la página lee el IFC exportado de Revit y genera las cuentas de control por nivel, el presupuesto, el cronograma, el PUC y OmniClass. Se procesa en tu navegador; el archivo no se envía a ningún servidor.</p>
+<label class="drop" id="drop" tabindex="0"><b>Arrastra aquí el archivo .ifc</b><span class="mut">o haz clic para elegirlo</span><input type="file" id="fIfc" accept=".ifc" class="hide"></label>
+<p id="estado">Cargando el lector de IFC…</p>
 <div id="error" class="err hide" role="alert"></div>
 <details id="detPre"><summary>Precios por unidad, m3 o m2 (puedes cambiarlos)</summary>
-<p class="mut">Son los valores guía de Castro. Si cambias uno, el presupuesto se recalcula al instante y el Excel descargado sale con tus precios. Quedan guardados en este navegador.</p>
+<p class="mut">Son los precios de referencia del Excel (hoja APU_PUC). Si cambias uno, todo se recalcula y el Excel descargado sale con tus precios. Quedan guardados en este navegador.</p>
 <div class="scroll"><table class="stack" id="tPre"><thead><tr><th>Elemento</th><th>Recurso</th><th>PUC</th><th>Unidad</th><th>COP por unidad</th></tr></thead><tbody></tbody></table></div>
-<div class="row" style="margin-top:10px"><button class="sec" id="bReset" type="button">Volver a los precios de Castro</button><span class="mut" id="preTxt"></span></div>
+<div class="row" style="margin-top:10px"><button class="sec" id="bReset" type="button">Volver a los precios de referencia</button><span class="mut" id="preTxt"></span></div>
 </details>
-</div></section>
+</section>
 
-<section class="band res hide" id="secRes"><div class="wrap">
-<div class="big">
-  <div><div class="k" id="kVol"></div><div class="kl">volumen de concreto</div></div>
-  <div><div class="k" id="kCosto"></div><div class="kl">presupuesto (BAC)</div></div>
-  <div><div class="k" id="kElem"></div><div class="kl">elementos leídos del IFC</div></div>
+<div id="resultado" class="hide">
+<div class="kpis">
+<div class="kpi"><b id="kCosto"></b><span>presupuesto (BAC)</span></div>
+<div class="kpi"><b id="kDias"></b><span>duración de obra</span></div>
+<div class="kpi"><b id="kVol"></b><span>volumen de concreto</span></div>
+<div class="kpi"><b id="kElem"></b><span>elementos leídos del IFC</span></div>
 </div>
-<div class="row" style="margin-top:20px"><button id="bDesc" type="button" style="background:#fff;color:#0b0b10">Descargar Excel actualizado</button><button id="bCsv" type="button" style="background:transparent;color:#fff;border:2px solid #fff">Descargar CSV para la página de Oscar</button></div><p id="descTxt" style="margin:12px 0 0;font-weight:600"></p>
-</div></section>
-
-<section class="band hide" id="secDet"><div class="wrap">
+<div class="row" style="margin-bottom:16px"><button id="bDesc" type="button">Descargar Excel</button><button id="bCsv" type="button" class="sec">Descargar CSV para la página de Oscar</button><span id="descTxt" class="mut"></span></div>
 <div id="avisos"></div>
-<h2>Por nivel</h2>
-<div class="pila" id="pila"></div>
-<details><summary>Ver cada cuenta de control</summary><div class="scroll"><table class="stack" id="tCC"><thead><tr><th>Cuenta de control</th><th>Nombre</th><th>Cantidad</th><th>Costo COP</th></tr></thead><tbody></tbody></table></div></details>
-<details><summary>Niveles del IFC frente a los del Excel</summary><div class="scroll"><table id="tNiv"><thead><tr><th>Nivel del IFC</th><th>Cota m</th></tr></thead><tbody></tbody></table></div>
-<p class="mut" style="margin-top:10px" id="nivExcel"></p></details>
-</div></section>
-
+<div class="chips" id="chips" role="group" aria-label="Filtrar por nivel"></div>
+<div class="grid2">
+<section class="card"><h2>Presupuesto por nivel</h2><div id="gBar"></div></section>
+<section class="card"><h2>Presupuesto por cuenta PUC</h2><div id="gDon"></div></section>
+<section class="card"><h2>Cronograma (Gantt)</h2><div id="gGantt"></div></section>
+<section class="card"><h2>Curva S del valor planificado</h2><div id="gS"></div></section>
+</div>
+<section class="card"><h2>Cuentas de control <span class="mut" id="tCCt" style="font-weight:400;font-size:14px"></span></h2>
+<div class="scroll"><table class="stack" id="tCC"><thead><tr><th>Cuenta de control</th><th>Nombre</th><th>Cantidad</th><th>Costo COP</th></tr></thead><tbody></tbody></table></div>
+<details><summary>Niveles del IFC frente a los del Excel</summary><div class="scroll"><table id="tNiv"><thead><tr><th>Nivel del IFC</th><th>Cota m</th></tr></thead><tbody></tbody></table></div><p class="mut" style="margin-top:10px" id="nivExcel"></p></details>
+</section>
+</div>
+</div></main>
+<footer><div class="wrap">Diseño provisional, se reestilizará con la plantilla del Semillero de Gestión de Proyectos. Precios y cuantías de referencia en la hoja Supuestos del Excel.</div></footer>
+<div id="tip"></div>
 <script src="jszip.min.js"></script>
 <script src="web-ifc-api-iife.js"></script>
 <script src="core.js"></script>
@@ -89,9 +104,15 @@ input.pre{font:16px Inter,sans-serif;min-height:44px;width:9.5em;padding:6px 10p
 {
 const $=id=>document.getElementById(id);
 const f2=n=>Number(n).toLocaleString('es-CO',{minimumFractionDigits:2,maximumFractionDigits:2});
+const M=n=>'$ '+(Math.abs(n)>=1e6?f2(n/1e6)+' M':f2(n));
 const st=t=>{$('estado').textContent=t};
 const err=t=>{$('error').textContent=t;$('error').classList.toggle('hide',!t)};
-let api=null, base=null, baseNombre='Entregables_Guillermo_v2.xlsx', salida=null, salidaNombre='', dl=null;
+const COL=['#1e5b3a','#2f7a4f','#4c9768','#6e8b74','#3e6b8a','#5c86a3','#c98b2b','#a6702a'];
+const PUCC=['#1e5b3a','#c98b2b','#8c9b90','#6e8b74','#3e6b8a','#b5b5b5'];
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+const tip=$('tip');
+document.addEventListener('mousemove',e=>{const t=e.target.closest&&e.target.closest('[data-tip]');if(!t){tip.style.display='none';return}tip.innerHTML=t.dataset.tip;tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-300)+'px';tip.style.top=(e.clientY+14)+'px'});
+let api=null, base=null, baseNombre='Entregables_Control_Obra.xlsx', salida=null, salidaNombre='', dl=null;
 let apuBase=[], precios={}, ifcCache=null, ultimoNombre='', csvZip=null, csvNombre='';
 const LS='precios_ifc_excel_v1';
 try{precios=JSON.parse(localStorage.getItem(LS)||'{}')||{}}catch(e){precios={}}
@@ -124,26 +145,69 @@ async function correr(file,reusar){
   }catch(e){st('');err(e.message||String(e));}
 }
 
+let R=null, sel=null;
 function pintar(r){
-  const vol=r.porCC.reduce((a,c)=>a+c.vol,0)+r.volSin, costo=r.porCC.reduce((a,c)=>a+c.costo,0);
-  $('kVol').textContent=f2(vol)+' m3'; $('kCosto').textContent='$ '+f2(costo); $('kElem').textContent=r.nElem;
+  R=r; if(sel&&!r.porNivel.some(n=>n.id===sel)) sel=null;
+  const costo=r.porCC.reduce((a,c)=>a+c.costo,0), vol=r.porCC.reduce((a,c)=>a+c.vol,0)+r.volSin;
+  const dias=r.crono.length?Math.max(...r.crono.map(c=>c.fin)):0;
+  $('kCosto').textContent='$ '+f2(costo); $('kDias').textContent=dias+' días'; $('kVol').textContent=f2(vol)+' m3'; $('kElem').textContent=r.nElem;
   const av=[];
-  if(r.sin.length) av.push('<div class="warnb"><b>'+r.sin.reduce((a,s)=>a+s.n,0)+' elementos quedaron sin cuenta de control ('+f2(r.volSin)+' m3).</b> Salen como SIN-CLASIFICAR en la hoja Revit_Asignacion y no entran al presupuesto. Casi siempre es porque su altura no cae en ningún nivel de la hoja Niveles del Excel, o porque no son zapata, columna, viga, muro, losa ni escalera.<ul>'+r.sin.map(s=>'<li>'+esc(s.ent)+' «'+esc(s.tipo)+'» ×'+s.n+', cotas '+f2(s.zmin)+' a '+f2(s.zmax)+' m</li>').join('')+'</ul></div>');
+  if(r.sin.length) av.push('<div class="warnb"><b>'+r.sin.reduce((a,s)=>a+s.n,0)+' elementos quedaron sin cuenta de control ('+f2(r.volSin)+' m3).</b> Salen como SIN-CLASIFICAR en Revit_Asignacion y no entran al presupuesto. Casi siempre su altura no cae en ningún nivel de la hoja Niveles del Excel.</div>');
   else av.push('<div class="okb">Todos los elementos con volumen quedaron en una cuenta de control.</div>');
-  if(r.ignorados&&r.ignorados.length) av.push('<div class="warnb"><b>El IFC trae elementos de clases que esta app no cuenta, así que NO están en el presupuesto:</b><ul>'+r.ignorados.map(x=>'<li>'+esc(x.clase)+' ×'+x.n+(x.vol>0?' ('+f2(x.vol)+' m3)':'')+'</li>').join('')+'</ul>Si deben costar, pídeme crearles su cuenta de control y su precio.</div>');
-  if(r.preciosCambiados) av.push('<div class="okb">Usaste '+r.preciosCambiados+' precio(s) distinto(s) a los de Castro. Van dentro del Excel descargado.</div>');
+  if(r.ignorados&&r.ignorados.length) av.push('<div class="warnb"><b>El IFC trae clases que esta app no cuenta, así que NO están en el presupuesto:</b><ul>'+r.ignorados.map(x=>'<li>'+esc(x.clase)+' ×'+x.n+(x.vol>0?' ('+f2(x.vol)+' m3)':'')+'</li>').join('')+'</ul>Se cubrirán con los módulos arquitectónico e hidráulico.</div>');
+  if(r.preciosCambiados) av.push('<div class="okb">Usaste '+r.preciosCambiados+' precio(s) distinto(s) a los de referencia. Van dentro del Excel descargado.</div>');
   const est=r.porCC.filter(c=>c.estimado);
-  if(est.length) av.push('<div class="warnb">Estas cuentas no vienen en el IFC y siguen con volumen ESTIMADO: '+est.map(c=>esc(c.id)).join(', ')+'. Cuando las modeles en Revit, se llenan solas.</div>');
-  av.push('<p class="mut">'+r.deRevit+' elementos traían el parámetro Cuenta_Control de Revit; '+r.porCota+' se asignaron por tipo y altura.'+(r.sinVol?' '+r.sinVol+' elementos no traían volumen (marca "cantidades base" al exportar).':'')+' Esquema '+esc(r.schema)+'.</p>');
+  if(est.length) av.push('<div class="warnb">Estas cuentas no vienen en el IFC y siguen con cantidad ESTIMADA: '+est.map(c=>esc(c.id)).join(', ')+'. Cuando las modeles en Revit, se llenan solas.</div>');
+  av.push('<p class="mut">'+r.deRevit+' elementos traían el parámetro Cuenta_Control válido; '+r.porCota+' se asignaron por tipo y altura.'+(r.sinVol?' '+r.sinVol+' elementos no traían volumen (marca "cantidades base" al exportar).':'')+' Esquema '+esc(r.schema)+'.</p>');
   $('avisos').innerHTML=av.join('');
-  const mx=Math.max(...r.porNivel.map(n=>n.costo),1);
-  $('pila').innerHTML=r.porNivel.slice().reverse().map(n=>'<div class="piso"><b>'+esc(n.nombre)+'</b><div class="bar"><i style="width:'+(n.costo/mx*100).toFixed(1)+'%"></i></div><span>'+(n.vol>0?f2(n.vol)+' m3 · ':'')+(n.area>0?f2(n.area)+' m2 · ':'')+'$ '+f2(n.costo)+'</span></div>').join('');
-  $('tCC').tBodies[0].innerHTML=r.porCC.map(c=>'<tr><td>'+esc(c.id)+(c.estimado?'<span class="tag">estimado</span>':'')+'</td><td>'+esc(c.nombre)+'</td><td class="n">'+f2(c.cant)+' '+esc(c.unidad)+'</td><td class="n">'+f2(c.costo)+'</td></tr>').join('');
   $('tNiv').tBodies[0].innerHTML=r.pisos.map(p=>'<tr><td>'+esc(p.nombre)+'</td><td class="n">'+f2(p.cota)+'</td></tr>').join('');
-  $('nivExcel').textContent='Niveles del Excel: '+r.niveles.map(n=>n.ID_Nivel+' '+n.Nombre_Nivel+' de '+f2(n.Cota_Inferior_m)+' a '+f2(n.Cota_Superior_m)+' m').join(' · ')+'. Si tu edificio tiene otras alturas, hay que ajustar la hoja Niveles de la plantilla.';
-  $('secRes').classList.remove('hide'); $('secDet').classList.remove('hide');
-  $('descTxt').textContent=dl?'':'';
+  $('nivExcel').textContent='Niveles del Excel: '+r.niveles.map(n=>n.ID_Nivel+' '+n.Nombre_Nivel+' de '+f2(n.Cota_Inferior_m)+' a '+f2(n.Cota_Superior_m)+' m').join(' · ')+'.';
+  $('resultado').classList.remove('hide'); graficos();
 }
+function graficos(){
+  const r=R; if(!r) return;
+  $('chips').innerHTML=['<button class="chip'+(sel?'':' on')+'" data-n="">Todos los niveles</button>'].concat(r.porNivel.map((n,i)=>'<button class="chip'+(sel===n.id?' on':'')+'" data-n="'+n.id+'">'+esc(n.id)+' '+esc(n.nombre)+'</button>')).join('');
+  // barras por nivel
+  const W=560,H=250,pl=62,pb=46,pt=14,n=r.porNivel.length,mx=Math.max(...r.porNivel.map(x=>x.costo),1),bw=(W-pl-10)/n;
+  let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Presupuesto por nivel">';
+  for(let i=0;i<=4;i++){const y=pt+(H-pt-pb)*(1-i/4);s+='<line x1="'+pl+'" x2="'+(W-6)+'" y1="'+y+'" y2="'+y+'" stroke="#e3e8e4"/><text x="'+(pl-6)+'" y="'+(y+4)+'" text-anchor="end">'+f2(mx*i/4/1e6)+' M</text>'}
+  r.porNivel.forEach((x,i)=>{const h=(H-pt-pb)*x.costo/mx,xx=pl+i*bw+bw*.15,y=H-pb-h,on=!sel||sel===x.id;
+    s+='<rect class="bar" data-n="'+x.id+'" data-tip="<b>'+esc(x.nombre)+'</b><br>$ '+f2(x.costo)+'<br>'+(x.vol>0?f2(x.vol)+' m3 ':'')+(x.area>0?f2(x.area)+' m2':'')+'" x="'+xx+'" y="'+y+'" width="'+bw*.7+'" height="'+Math.max(h,0)+'" rx="3" fill="'+COL[i%COL.length]+'" opacity="'+(on?1:.28)+'"/>';
+    s+='<text x="'+(xx+bw*.35)+'" y="'+(H-pb+16)+'" text-anchor="middle">'+esc(x.id)+'</text>'});
+  $('gBar').innerHTML=s+'</svg><p class="mut" style="font-size:13px;margin:4px 0 0">Haz clic en una barra para filtrar por nivel.</p>';
+  // dona PUC
+  const pt2=(sel&&r.pucNiv&&r.pucNiv[sel])?Object.keys(r.pucNiv[sel]).sort().map(p=>({puc:p,nombre:(r.porPuc.find(x=>x.puc===p)||{}).nombre||p,costo:r.pucNiv[sel][p]})):r.porPuc;
+  const tot=pt2.reduce((a,x)=>a+x.costo,0)||1; let a0=-Math.PI/2; s='<svg viewBox="0 0 230 230" role="img" aria-label="Presupuesto por cuenta PUC"><g transform="translate(115,115)">';
+  pt2.forEach((x,i)=>{const fr=x.costo/tot,a1=a0+fr*2*Math.PI,R1=100,R0=58,L=fr>.5?1:0,P=(a,rr)=>[Math.cos(a)*rr,Math.sin(a)*rr].map(v=>v.toFixed(2)).join(' ');
+    if(fr>0.9999){s+='<circle class="seg" r="79" fill="none" stroke="'+PUCC[i%6]+'" stroke-width="42" data-tip="<b>'+esc(x.puc+' '+x.nombre)+'</b><br>$ '+f2(x.costo)+' (100,00 %)"/>'}
+    else if(fr>0) s+='<path class="seg" data-tip="<b>'+esc(x.puc+' '+x.nombre)+'</b><br>$ '+f2(x.costo)+' ('+f2(fr*100)+' %)" d="M'+P(a0,R1)+' A'+R1+' '+R1+' 0 '+L+' 1 '+P(a1,R1)+' L'+P(a1,R0)+' A'+R0+' '+R0+' 0 '+L+' 0 '+P(a0,R0)+'Z" fill="'+PUCC[i%6]+'"/>';
+    a0=a1});
+  s+='<text text-anchor="middle" y="-2" style="font-weight:700;font-size:14px;fill:#17201b">'+M(tot)+'</text><text text-anchor="middle" y="14">'+(sel?esc(sel):'Total')+'</text></g>';
+  $('gDon').innerHTML=s+'</svg><div class="leg">'+pt2.map((x,i)=>'<span><i style="background:'+PUCC[i%6]+'"></i>'+esc(x.puc+' '+x.nombre.replace(/^Materia prima - /,'').replace(/^Costos indirectos - /,''))+' · '+f2(x.costo/tot*100)+' %</span>').join('')+'</div>';
+  // gantt
+  const cr=r.crono.filter(c=>!sel||c.cc.split('-')[1]===sel), dm=Math.max(...r.crono.map(c=>c.fin),1), rh=19, GL=84, GW=620, GH=cr.length*rh+34;
+  s='<svg viewBox="0 0 '+(GW+GL+8)+' '+GH+'" role="img" aria-label="Cronograma">';
+  for(let d=0;d<=dm;d+=Math.max(6,Math.ceil(dm/8/6)*6)){const x=GL+GW*d/dm;s+='<line x1="'+x+'" x2="'+x+'" y1="0" y2="'+(GH-22)+'" stroke="#e3e8e4"/><text x="'+x+'" y="'+(GH-6)+'" text-anchor="middle">'+d+'</text>'}
+  cr.forEach((c,i)=>{const ni=r.porNivel.findIndex(n=>n.id===c.cc.split('-')[1]),x=GL+GW*(c.ini-1)/dm,w=Math.max(GW*c.dur/dm,2),y=i*rh+2;
+    s+='<text x="'+(GL-6)+'" y="'+(y+12)+'" text-anchor="end">'+esc(c.act.replace('ACT-',''))+'</text><rect class="gb" x="'+x+'" y="'+y+'" width="'+w+'" height="14" rx="3" fill="'+COL[(ni<0?0:ni)%COL.length]+'" data-tip="<b>'+esc(c.act)+'</b><br>'+esc(c.nombre)+'<br>Día '+c.ini+' al '+c.fin+' ('+c.dur+' d)<br>PV $ '+f2(c.pv)+'"/>'});
+  $('gGantt').innerHTML=s+'</svg><p class="mut" style="font-size:13px;margin:4px 0 0">Eje: día de obra (6 días por semana).</p>';
+  // curva S
+  const D=Math.max(...r.crono.map(c=>c.fin),1),acc=new Array(D+1).fill(0);
+  for(const c of r.crono){for(let d=1;d<=D;d++){acc[d]+=d>=c.fin?c.pv:(d>=c.ini?c.pv*(d-c.ini+1)/c.dur:0)}}
+  const T=acc[D]||1,SW=560,SH=240,sl=62,sb=36,sp=12; let pts='',area='M'+sl+' '+(SH-sb);
+  for(let d=0;d<=D;d++){const x=sl+(SW-sl-8)*d/D,y=SH-sb-(SH-sb-sp)*acc[d]/T;pts+=(d?' L':'M')+x.toFixed(1)+' '+y.toFixed(1)}
+  s='<svg viewBox="0 0 '+SW+' '+SH+'" role="img" aria-label="Curva S" id="svS">';
+  for(let i=0;i<=4;i++){const y=SH-sb-(SH-sb-sp)*i/4;s+='<line x1="'+sl+'" x2="'+(SW-8)+'" y1="'+y+'" y2="'+y+'" stroke="#e3e8e4"/><text x="'+(sl-6)+'" y="'+(y+4)+'" text-anchor="end">'+(i*25)+' %</text>'}
+  for(let d=0;d<=D;d+=Math.max(6,Math.ceil(D/8/6)*6)){const x=sl+(SW-sl-8)*d/D;s+='<text x="'+x+'" y="'+(SH-sb+16)+'" text-anchor="middle">'+d+'</text>'}
+  s+='<path d="'+area+pts.replace(/^M/,' L')+' L'+(SW-8)+' '+(SH-sb)+' Z" fill="#1e5b3a" opacity=".12"/><path d="'+pts+'" fill="none" stroke="#1e5b3a" stroke-width="2.5"/>';
+  for(let d=0;d<=D;d++){const x=sl+(SW-sl-8)*d/D;s+='<rect x="'+(x-(SW-sl-8)/D/2)+'" y="'+sp+'" width="'+((SW-sl-8)/D)+'" height="'+(SH-sb-sp)+'" fill="transparent" data-tip="<b>Día '+d+'</b> (semana '+Math.ceil(d/6)+')<br>$ '+f2(acc[d])+'<br>'+f2(acc[d]/T*100)+' % del total"/>'}
+  $('gS').innerHTML=s+'</svg><p class="mut" style="font-size:13px;margin:4px 0 0">Eje: día de obra. Pasa el cursor por la curva para ver el valor.</p>';
+  // tabla
+  const cc=r.porCC.filter(c=>!sel||c.nivel===sel);
+  $('tCCt').textContent='('+cc.length+')';
+  $('tCC').tBodies[0].innerHTML=cc.map(c=>'<tr><td>'+esc(c.id)+(c.estimado?'<span class="tag">estimado</span>':'')+'</td><td>'+esc(c.nombre)+'</td><td class="n">'+f2(c.cant)+' '+esc(c.unidad)+'</td><td class="n">'+f2(c.costo)+'</td></tr>').join('');
+}
+document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('[data-n]');if(!t||!R)return;const v=t.dataset.n||null;sel=(v&&v===sel)?null:v;graficos()});
 function pintarPrecios(){
   const tb=$('tPre').tBodies[0]; tb.innerHTML='';
   for(const a of apuBase){
@@ -164,7 +228,6 @@ $('tPre').addEventListener('change',e=>{
   guardar(); pintarPrecios(); if(ifcCache) correr(null,true);
 });
 $('bReset').addEventListener('click',()=>{precios={};guardar();pintarPrecios();if(ifcCache)correr(null,true)});
-function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 
 /*BAJAR*/
 async function bajar(nombre,datos,mime){
