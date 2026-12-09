@@ -42,6 +42,7 @@ th{font-weight:600;color:var(--mut)}td.n{text-align:right;font-variant-numeric:t
 details{margin-top:14px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
 .scroll{overflow-x:auto}.hide{display:none}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}.piso{grid-template-columns:minmax(0,5em) minmax(0,1fr)}.piso span{grid-column:1/-1;text-align:left}}
+input.pre{font:16px Inter,sans-serif;min-height:44px;width:9.5em;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);text-align:right}input.pre.mod{border-color:var(--g);background:var(--mist)}input.pre:focus-visible{outline:3px solid var(--g);outline-offset:2px}
 @media(prefers-reduced-motion:no-preference){.bar i{transition:width .6s ease}}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
 <section class="band"><div class="wrap">
@@ -55,6 +56,11 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:600;min-height:44px;d
 <p class="mut" id="baseTxt" style="margin-top:12px">Solo necesitas el IFC: el Excel general ya viene incluido y sale actualizado.</p>
 <p id="estado" style="margin-top:14px">Cargando el lector de IFC…</p>
 <div id="error" class="err hide" role="alert"></div>
+<details id="detPre"><summary>Precios por m3 (puedes cambiarlos)</summary>
+<p class="mut">Son los valores guía de Castro. Si cambias uno, el presupuesto se recalcula al instante y el Excel descargado sale con tus precios. Quedan guardados en este navegador.</p>
+<div class="scroll"><table class="stack" id="tPre"><thead><tr><th>Elemento</th><th>Recurso</th><th>PUC</th><th>COP por m3</th></tr></thead><tbody></tbody></table></div>
+<div class="row" style="margin-top:10px"><button class="sec" id="bReset" type="button">Volver a los precios de Castro</button><span class="mut" id="preTxt"></span></div>
+</details>
 </div></section>
 
 <section class="band res hide" id="secRes"><div class="wrap">
@@ -63,7 +69,7 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:600;min-height:44px;d
   <div><div class="k" id="kCosto"></div><div class="kl">presupuesto (BAC)</div></div>
   <div><div class="k" id="kElem"></div><div class="kl">elementos leídos del IFC</div></div>
 </div>
-<div class="row" style="margin-top:20px"><button id="bDesc" type="button" style="background:#fff;color:#0b0b10">Descargar Excel actualizado</button><span id="descTxt"></span></div>
+<div class="row" style="margin-top:20px"><button id="bDesc" type="button" style="background:#fff;color:#0b0b10">Descargar Excel actualizado</button><button id="bCsv" type="button" style="background:transparent;color:#fff;border:2px solid #fff">Descargar CSV para la página de Oscar</button></div><p id="descTxt" style="margin:12px 0 0;font-weight:600"></p>
 </div></section>
 
 <section class="band hide" id="secDet"><div class="wrap">
@@ -86,28 +92,35 @@ const f2=n=>Number(n).toLocaleString('es-CO',{minimumFractionDigits:2,maximumFra
 const st=t=>{$('estado').textContent=t};
 const err=t=>{$('error').textContent=t;$('error').classList.toggle('hide',!t)};
 let api=null, base=null, baseNombre='Entregables_Guillermo_v2.xlsx', salida=null, salidaNombre='', dl=null;
+let apuBase=[], precios={}, ifcCache=null, ultimoNombre='', csvZip=null, csvNombre='';
+const LS='precios_ifc_excel_v1';
+try{precios=JSON.parse(localStorage.getItem(LS)||'{}')||{}}catch(e){precios={}}
+const guardar=()=>{try{localStorage.setItem(LS,JSON.stringify(precios))}catch(e){}};
 
 async function iniciar(){
   try{
     api=new WebIFC.IfcAPI();
     await api.Init(p=>new URL(p.split('/').pop(),document.baseURI).href,true);
     const bin=atob(window.PLANTILLA_B64); const u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i); base=u.buffer;
+    apuBase=await Core.leerPlantilla(JSZip,base.slice(0));
+    for(const k of Object.keys(precios)) if(!apuBase.some(a=>a.id===k)) delete precios[k];
+    pintarPrecios();
     st('Listo. Sube un IFC.');
   }catch(e){st('');err('No se pudo cargar el lector de IFC en este navegador. Prueba con Chrome o Edge actualizados. Detalle: '+(e.message||e));}
 }
 iniciar();
 
-async function correr(file){
+async function correr(file,reusar){
   err('');
   if(!api||!base){err('Todavía se está cargando el lector. Espera unos segundos e intenta de nuevo.');return}
-  if(!/\.ifc$/i.test(file.name)){err('Ese archivo no es .ifc. Exporta el modelo desde Revit en formato IFC.');return}
-  st('Leyendo '+file.name+' ('+f2(file.size/1048576)+' MB)…');
+  if(!reusar&&!/\.ifc$/i.test(file.name)){err('Ese archivo no es .ifc. Exporta el modelo desde Revit en formato IFC.');return}
   try{
-    const bytes=new Uint8Array(await file.arrayBuffer());
-    await new Promise(r=>setTimeout(r,30));
-    const {salida:s,resumen}=await Core.procesar({api,W:WebIFC,JSZip,ifcBytes:bytes,ifcNombre:file.name,xlsxBuf:base.slice(0),progreso:t=>st(t)});
-    salida=s; salidaNombre=baseNombre.replace(/\.xlsx$/i,'')+'_'+file.name.replace(/\.ifc$/i,'')+'.xlsx';
-    pintar(resumen); st('Listo: '+file.name+' procesado.');
+    let bytes=null;
+    if(!reusar){ifcCache=null;ultimoNombre=file.name;st('Leyendo '+file.name+' ('+f2(file.size/1048576)+' MB)…');bytes=new Uint8Array(await file.arrayBuffer());await new Promise(r=>setTimeout(r,30));}
+    const {salida:s,csvZip:cz,ifcData,resumen}=await Core.procesar({api,W:WebIFC,JSZip,ifcBytes:bytes,ifcData:reusar?ifcCache:null,ifcNombre:ultimoNombre,xlsxBuf:base.slice(0),progreso:t=>st(t),precios});
+    ifcCache=ifcData; csvZip=cz; csvNombre='CSV_pagina_Oscar_'+ultimoNombre.replace(/\.ifc$/i,'')+'.zip';
+    salida=s; salidaNombre=baseNombre.replace(/\.xlsx$/i,'')+'_'+ultimoNombre.replace(/\.ifc$/i,'')+'.xlsx';
+    pintar(resumen); st(reusar?'Precios actualizados.':'Listo: '+ultimoNombre+' procesado.');
   }catch(e){st('');err(e.message||String(e));}
 }
 
@@ -117,6 +130,8 @@ function pintar(r){
   const av=[];
   if(r.sin.length) av.push('<div class="warnb"><b>'+r.sin.reduce((a,s)=>a+s.n,0)+' elementos quedaron sin cuenta de control ('+f2(r.volSin)+' m3).</b> Salen como SIN-CLASIFICAR en la hoja Revit_Asignacion y no entran al presupuesto. Casi siempre es porque su altura no cae en ningún nivel de la hoja Niveles del Excel, o porque no son zapata, columna, viga, muro, losa ni escalera.<ul>'+r.sin.map(s=>'<li>'+esc(s.ent)+' «'+esc(s.tipo)+'» ×'+s.n+', cotas '+f2(s.zmin)+' a '+f2(s.zmax)+' m</li>').join('')+'</ul></div>');
   else av.push('<div class="okb">Todos los elementos con volumen quedaron en una cuenta de control.</div>');
+  if(r.ignorados&&r.ignorados.length) av.push('<div class="warnb"><b>El IFC trae elementos de clases que esta app no cuenta, así que NO están en el presupuesto:</b><ul>'+r.ignorados.map(x=>'<li>'+esc(x.clase)+' ×'+x.n+(x.vol>0?' ('+f2(x.vol)+' m3)':'')+'</li>').join('')+'</ul>Si deben costar, pídeme crearles su cuenta de control y su precio.</div>');
+  if(r.preciosCambiados) av.push('<div class="okb">Usaste '+r.preciosCambiados+' precio(s) distinto(s) a los de Castro. Van dentro del Excel descargado.</div>');
   const est=r.porCC.filter(c=>c.estimado);
   if(est.length) av.push('<div class="warnb">Estas cuentas no vienen en el IFC y siguen con volumen ESTIMADO: '+est.map(c=>esc(c.id)).join(', ')+'. Cuando las modeles en Revit, se llenan solas.</div>');
   av.push('<p class="mut">'+r.deRevit+' elementos traían el parámetro Cuenta_Control de Revit; '+r.porCota+' se asignaron por tipo y altura.'+(r.sinVol?' '+r.sinVol+' elementos no traían volumen (marca "cantidades base" al exportar).':'')+' Esquema '+esc(r.schema)+'.</p>');
@@ -129,13 +144,37 @@ function pintar(r){
   $('secRes').classList.remove('hide'); $('secDet').classList.remove('hide');
   $('descTxt').textContent=dl?'':'';
 }
+function pintarPrecios(){
+  const tb=$('tPre').tBodies[0]; tb.innerHTML='';
+  for(const a of apuBase){
+    const tr=document.createElement('tr'); const v=precios[a.id]!=null?precios[a.id]:a.valor;
+    const c=(t)=>{const td=document.createElement('td');td.textContent=t;return td};
+    tr.append(c(a.nombreEl),c(a.desc),c(a.puc));
+    const td=document.createElement('td'); const i=document.createElement('input');
+    i.type='number';i.step='0.01';i.min='0';i.className='pre'+(precios[a.id]!=null?' mod':'');i.value=v;i.dataset.id=a.id;i.setAttribute('aria-label','Precio por m3: '+a.nombreEl+', '+a.desc);
+    td.append(i);tr.append(td);tb.append(tr);
+  }
+  const n=Object.keys(precios).length; $('preTxt').textContent=n?n+' precio(s) cambiado(s).':'';
+}
+$('tPre').addEventListener('change',e=>{
+  const i=e.target; if(!i.dataset||!i.dataset.id)return;
+  const a=apuBase.find(x=>x.id===i.dataset.id); const v=parseFloat(i.value);
+  if(!a||!isFinite(v)||v<0){i.value=precios[a.id]!=null?precios[a.id]:a.valor;return}
+  if(Math.abs(v-a.valor)<0.005) delete precios[a.id]; else precios[a.id]=v;
+  guardar(); pintarPrecios(); if(ifcCache) correr(null,true);
+});
+$('bReset').addEventListener('click',()=>{precios={};guardar();pintarPrecios();if(ifcCache)correr(null,true)});
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 
-$('bDesc').addEventListener('click',()=>{
-  if(!salida)return;
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([salida],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
-  a.download=salidaNombre;document.body.appendChild(a);a.click();a.remove();$('descTxt').textContent='Descargado: '+salidaNombre;
-});
+/*BAJAR*/
+async function bajar(nombre,datos,mime){
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([datos],{type:mime}));
+  a.download=nombre;document.body.appendChild(a);a.click();a.remove();return 'Descargado: '+nombre;
+}
+/*FIN_BAJAR*/
+const XLSX_MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+$('bDesc').addEventListener('click',async()=>{if(salida)$('descTxt').textContent=await bajar(salidaNombre,salida,XLSX_MIME)});
+$('bCsv').addEventListener('click',async()=>{if(csvZip)$('descTxt').textContent=await bajar(csvNombre,csvZip,'application/zip')});
 const drop=$('drop');
 drop.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('fIfc').click()}});
 $('fIfc').addEventListener('change',e=>{const f=e.target.files[0];if(f)correr(f);e.target.value=''});
