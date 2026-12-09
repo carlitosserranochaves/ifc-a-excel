@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IFC a Excel de obra</title>
+<meta name="claude:search" content="Herramienta que lee un modelo IFC exportado de Revit y actualiza un Excel de control de obra por niveles. Se sube el IFC, la página asigna cada elemento a su cuenta de control por piso, muestra volúmenes y presupuesto por nivel y descarga el Excel actualizado. Es como un conversor BIM a presupuesto.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: herramienta de obra clara y directa, en español sencillo
+   IDEA: una hoja de corte de obra: sube el modelo, sale el presupuesto por piso
+   PICTURE: el edificio dibujado como pila de niveles con su volumen y costo
+   COLOUR and TYPE: blanco, tinta #0b0b10, verde señal #00a862 en la banda del resultado; Space Grotesk + Inter
+   LAYOUT: zona de carga arriba, resultado grande, pila de niveles, tablas abajo */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e8f5ee);--mut:light-dark(#5b6168,#9fb5a9);--line:light-dark(#e3e6e8,#1f3529);--g:#00a862;--mist:light-dark(#eafaf2,#0d241a);--warn:light-dark(#b42318,#ff8a80);--warnbg:light-dark(#fdecea,#2a1210)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+h1{font:700 clamp(32px,5vw,48px)/1.05 'Space Grotesk',sans-serif;margin:0 0 10px;text-wrap:balance}
+h2{font:700 24px/1.2 'Space Grotesk',sans-serif;margin:0 0 14px}
+p{margin:0 0 12px;max-width:70ch}.mut{color:var(--mut)}
+.drop{border:2px dashed var(--g);border-radius:14px;background:var(--mist);padding:28px;display:grid;gap:12px;justify-items:start;cursor:pointer}
+.drop.on{background:light-dark(#d4f5e3,#123524)}
+.drop b{font:700 20px 'Space Grotesk',sans-serif}
+button,.btn{font:600 16px Inter,sans-serif;min-height:44px;padding:10px 18px;border-radius:10px;border:0;background:var(--g);color:#fff;cursor:pointer}
+button.sec{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button:focus-visible,.drop:focus-visible,summary:focus-visible{outline:3px solid var(--g);outline-offset:3px}
+button[disabled]{opacity:.5;cursor:default}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#estado{font-weight:600}
+.err{background:var(--warnbg);color:var(--warn);border-radius:10px;padding:12px 16px;margin-top:14px}
+.res{background:var(--g);color:#fff}
+.big{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px 32px}
+.k{font:700 clamp(28px,3.6vw,42px)/1.05 'Space Grotesk',sans-serif;white-space:nowrap}.kl{opacity:.9;font-size:14px}
+.pila{display:grid;gap:6px;margin-top:18px}
+.piso{display:grid;grid-template-columns:minmax(0,7.5em) minmax(0,1fr) 15em;gap:10px;align-items:center}
+.bar{height:28px;background:var(--mist);border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--g)}
+.piso span{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right;font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+th{font-weight:600;color:var(--mut)}td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tag{font-size:12px;border:1px solid var(--line);border-radius:6px;padding:1px 6px;margin-left:6px}
+.warnb{border-left:4px solid var(--warn);padding:10px 14px;background:var(--warnbg);border-radius:8px;margin:12px 0}
+.okb{border-left:4px solid var(--g);padding:10px 14px;background:var(--mist);border-radius:8px;margin:12px 0}
+details{margin-top:14px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.scroll{overflow-x:auto}.hide{display:none}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}.piso{grid-template-columns:minmax(0,5em) minmax(0,1fr)}.piso span{grid-column:1/-1;text-align:left}}
+@media(prefers-reduced-motion:no-preference){.bar i{transition:width .6s ease}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
+<section class="band"><div class="wrap">
+<h1>Sube el IFC y descarga el Excel actualizado</h1>
+<p class="mut">La página lee el modelo exportado de Revit, asigna cada elemento a su cuenta de control por piso y llena la hoja Revit_Asignacion del Excel de entregables. El presupuesto, el cronograma, el PUC y las tablas por nivel se recalculan solos al abrir el archivo. Todo pasa en tu navegador: el IFC no se envía a ningún lado.</p>
+<label class="drop" id="drop" tabindex="0">
+  <b>Arrastra aquí el archivo .ifc</b>
+  <span class="mut">o haz clic para elegirlo</span>
+  <input type="file" id="fIfc" accept=".ifc" class="hide">
+</label>
+<p class="mut" id="baseTxt" style="margin-top:12px">Solo necesitas el IFC: el Excel general ya viene incluido y sale actualizado.</p>
+<p id="estado" style="margin-top:14px">Cargando el lector de IFC…</p>
+<div id="error" class="err hide" role="alert"></div>
+</div></section>
+
+<section class="band res hide" id="secRes"><div class="wrap">
+<div class="big">
+  <div><div class="k" id="kVol"></div><div class="kl">volumen de concreto</div></div>
+  <div><div class="k" id="kCosto"></div><div class="kl">presupuesto (BAC)</div></div>
+  <div><div class="k" id="kElem"></div><div class="kl">elementos leídos del IFC</div></div>
+</div>
+<div class="row" style="margin-top:20px"><button id="bDesc" type="button" style="background:#fff;color:#0b0b10">Descargar Excel actualizado</button><span id="descTxt"></span></div>
+</div></section>
+
+<section class="band hide" id="secDet"><div class="wrap">
+<div id="avisos"></div>
+<h2>Por nivel</h2>
+<div class="pila" id="pila"></div>
+<details><summary>Ver cada cuenta de control</summary><div class="scroll"><table class="stack" id="tCC"><thead><tr><th>Cuenta de control</th><th>Nombre</th><th>Volumen m3</th><th>Costo COP</th></tr></thead><tbody></tbody></table></div></details>
+<details><summary>Niveles del IFC frente a los del Excel</summary><div class="scroll"><table id="tNiv"><thead><tr><th>Nivel del IFC</th><th>Cota m</th></tr></thead><tbody></tbody></table></div>
+<p class="mut" style="margin-top:10px" id="nivExcel"></p></details>
+</div></section>
+
+<script src="jszip.min.js"></script>
+<script src="web-ifc-api-iife.js"></script>
+<script src="core.js"></script>
+<script src="plantilla.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const f2=n=>Number(n).toLocaleString('es-CO',{minimumFractionDigits:2,maximumFractionDigits:2});
+const st=t=>{$('estado').textContent=t};
+const err=t=>{$('error').textContent=t;$('error').classList.toggle('hide',!t)};
+let api=null, base=null, baseNombre='Entregables_Guillermo_v2.xlsx', salida=null, salidaNombre='', dl=null;
+
+async function iniciar(){
+  try{
+    api=new WebIFC.IfcAPI();
+    await api.Init(p=>new URL(p.split('/').pop(),document.baseURI).href,true);
+    const bin=atob(window.PLANTILLA_B64); const u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i); base=u.buffer;
+    st('Listo. Sube un IFC.');
+  }catch(e){st('');err('No se pudo cargar el lector de IFC en este navegador. Prueba con Chrome o Edge actualizados. Detalle: '+(e.message||e));}
+}
+iniciar();
+
+async function correr(file){
+  err('');
+  if(!api||!base){err('Todavía se está cargando el lector. Espera unos segundos e intenta de nuevo.');return}
+  if(!/\.ifc$/i.test(file.name)){err('Ese archivo no es .ifc. Exporta el modelo desde Revit en formato IFC.');return}
+  st('Leyendo '+file.name+' ('+f2(file.size/1048576)+' MB)…');
+  try{
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    await new Promise(r=>setTimeout(r,30));
+    const {salida:s,resumen}=await Core.procesar({api,W:WebIFC,JSZip,ifcBytes:bytes,ifcNombre:file.name,xlsxBuf:base.slice(0),progreso:t=>st(t)});
+    salida=s; salidaNombre=baseNombre.replace(/\.xlsx$/i,'')+'_'+file.name.replace(/\.ifc$/i,'')+'.xlsx';
+    pintar(resumen); st('Listo: '+file.name+' procesado.');
+  }catch(e){st('');err(e.message||String(e));}
+}
+
+function pintar(r){
+  const vol=r.porCC.reduce((a,c)=>a+c.vol,0)+r.volSin, costo=r.porCC.reduce((a,c)=>a+c.costo,0);
+  $('kVol').textContent=f2(vol)+' m3'; $('kCosto').textContent='$ '+f2(costo); $('kElem').textContent=r.nElem;
+  const av=[];
+  if(r.sin.length) av.push('<div class="warnb"><b>'+r.sin.reduce((a,s)=>a+s.n,0)+' elementos quedaron sin cuenta de control ('+f2(r.volSin)+' m3).</b> Salen como SIN-CLASIFICAR en la hoja Revit_Asignacion y no entran al presupuesto. Casi siempre es porque su altura no cae en ningún nivel de la hoja Niveles del Excel, o porque no son zapata, columna, viga, muro, losa ni escalera.<ul>'+r.sin.map(s=>'<li>'+esc(s.ent)+' «'+esc(s.tipo)+'» ×'+s.n+', cotas '+f2(s.zmin)+' a '+f2(s.zmax)+' m</li>').join('')+'</ul></div>');
+  else av.push('<div class="okb">Todos los elementos con volumen quedaron en una cuenta de control.</div>');
+  const est=r.porCC.filter(c=>c.estimado);
+  if(est.length) av.push('<div class="warnb">Estas cuentas no vienen en el IFC y siguen con volumen ESTIMADO: '+est.map(c=>esc(c.id)).join(', ')+'. Cuando las modeles en Revit, se llenan solas.</div>');
+  av.push('<p class="mut">'+r.deRevit+' elementos traían el parámetro Cuenta_Control de Revit; '+r.porCota+' se asignaron por tipo y altura.'+(r.sinVol?' '+r.sinVol+' elementos no traían volumen (marca "cantidades base" al exportar).':'')+' Esquema '+esc(r.schema)+'.</p>');
+  $('avisos').innerHTML=av.join('');
+  const mx=Math.max(...r.porNivel.map(n=>n.vol),1);
+  $('pila').innerHTML=r.porNivel.slice().reverse().map(n=>'<div class="piso"><b>'+esc(n.nombre)+'</b><div class="bar"><i style="width:'+(n.vol/mx*100).toFixed(1)+'%"></i></div><span>'+f2(n.vol)+' m3 · $ '+f2(n.costo)+'</span></div>').join('');
+  $('tCC').tBodies[0].innerHTML=r.porCC.map(c=>'<tr><td>'+esc(c.id)+(c.estimado?'<span class="tag">estimado</span>':'')+'</td><td>'+esc(c.nombre)+'</td><td class="n">'+f2(c.vol)+'</td><td class="n">'+f2(c.costo)+'</td></tr>').join('');
+  $('tNiv').tBodies[0].innerHTML=r.pisos.map(p=>'<tr><td>'+esc(p.nombre)+'</td><td class="n">'+f2(p.cota)+'</td></tr>').join('');
+  $('nivExcel').textContent='Niveles del Excel: '+r.niveles.map(n=>n.ID_Nivel+' '+n.Nombre_Nivel+' de '+f2(n.Cota_Inferior_m)+' a '+f2(n.Cota_Superior_m)+' m').join(' · ')+'. Si tu edificio tiene otras alturas, hay que ajustar la hoja Niveles de la plantilla.';
+  $('secRes').classList.remove('hide'); $('secDet').classList.remove('hide');
+  $('descTxt').textContent=dl?'':'';
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+
+$('bDesc').addEventListener('click',()=>{
+  if(!salida)return;
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([salida],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+  a.download=salidaNombre;document.body.appendChild(a);a.click();a.remove();$('descTxt').textContent='Descargado: '+salidaNombre;
+});
+const drop=$('drop');
+drop.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('fIfc').click()}});
+$('fIfc').addEventListener('change',e=>{const f=e.target.files[0];if(f)correr(f);e.target.value=''});
+['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('on')}));
+['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('on')}));
+drop.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f)correr(f)});
+}
+</script>
+</body></html>
