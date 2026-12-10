@@ -59,14 +59,24 @@ const Core = (function () {
     progreso && progreso('Calculando la altura real de cada elemento…');
     const bb = {};
     api.StreamAllMeshes(m, fm => {
-      let a = 1e9, b = -1e9;
+      let a = 1e9, b = -1e9, top = 0;
       for (let i = 0; i < fm.geometries.size(); i++) {
         const g = fm.geometries.get(i); const geo = api.GetGeometry(m, g.geometryExpressID);
         const v = api.GetVertexArray(geo.GetVertexData(), geo.GetVertexDataSize()); const T = g.flatTransformation;
         for (let k = 0; k < v.length; k += 6) { const y = T[1] * v[k] + T[5] * v[k + 1] + T[9] * v[k + 2] + T[13]; if (y < a) a = y; if (y > b) b = y; }
+        try { // área de las caras que miran hacia arriba (superficie real de una losa inclinada)
+          const ix = api.GetIndexArray(geo.GetIndexData(), geo.GetIndexDataSize());
+          const P = k => [T[0] * v[k] + T[4] * v[k + 1] + T[8] * v[k + 2] + T[12], T[1] * v[k] + T[5] * v[k + 1] + T[9] * v[k + 2] + T[13], T[2] * v[k] + T[6] * v[k + 1] + T[10] * v[k + 2] + T[14]];
+          for (let t = 0; t + 2 < ix.length; t += 3) {
+            const p0 = P(ix[t] * 6), p1 = P(ix[t + 1] * 6), p2 = P(ix[t + 2] * 6);
+            const u = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]], w = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+            const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]; const len = Math.hypot(n[0], n[1], n[2]);
+            if (len > 0 && n[1] / len > 0.5) top += len / 2;
+          }
+        } catch (e) {}
         geo.delete && geo.delete();
       }
-      bb[fm.expressID] = [a, b];
+      bb[fm.expressID] = [a, b, top];
     });
 
     const conPartes = new Set(Object.values(padre));
@@ -87,7 +97,7 @@ const Core = (function () {
         const sto = pisoDe[id] || (p ? pisoDe[p] : null) || '';
         const cotaPiso = (pisos.find(s => s.nombre === sto) || {}).cota || 0;
         elems.push({ id, ent, entIfc: PRETTY[E], tipo: tipoDe[id] || val(l.ObjectType) || val(l.Name) || PRETTY[E], vol, area,
-          zmin: box ? box[0] : cotaPiso, zmax: box ? box[1] : cotaPiso, sinGeom: !box, piso: sto,
+          zmin: box ? box[0] : cotaPiso, zmax: box ? box[1] : cotaPiso, areaTop: box ? (box[2] || 0) : 0, sinGeom: !box, piso: sto,
           cc: ccDe[id] || (p ? ccDe[p] : null) || null });
       }
     }
@@ -162,7 +172,7 @@ const Core = (function () {
       if (ent === 'IfcStair' || ent === 'IfcStairFlight' || ent === 'IfcRamp' || ent === 'IfcRampFlight' || /ESCALERA|STAIR/.test(t)) return ['ESC', porBase('ESC', e.zmin)];
       if (ent === 'IfcFooting') return ['ZAP', 'N0'];
       if (ent === 'IfcRoof') return ['CUB', niv7('CUB')];
-      if (ent === 'IfcWall') return e.zmin >= n7inf ? ['CUL', niv7('CUL')] : ['MUR', 'N0'];
+      if (ent === 'IfcWall') return (e.zmin >= n7inf || /CULATA/.test(t)) ? ['CUL', niv7('CUL')] : ['MUR', 'N0'];
       if (ent === 'IfcColumn') {
         if (e.zmin >= n7inf) return ['VAM', niv7('VAM')];
         if (/C-1A\b/.test(t)) return ['DAD', 'N0'];
@@ -170,12 +180,12 @@ const Core = (function () {
         return ['COL', porTope('COL', e.zmax)];
       }
       if (ent === 'IfcBeam' || ent === 'IfcMember') {
-        if (e.zmin >= n7inf) return ['VAM', niv7('VAM')];
+        if (e.zmin >= n7inf || /VAM|AMARRE/.test(t)) return ['VAM', niv7('VAM')];
         if (e.zmax <= topeCim) return ['VCI', 'N0'];
         if (/VGTA|VIGUETA/.test(t)) return ['PLA', porTope('PLA', e.zmax)];
         return ['VAE', porTope('VAE', e.zmax)];
       }
-      if (ent === 'IfcSlab') { if (e.zmax <= topeCim + 0.2) return ['CTP', n1ctp]; return ['PLA', porTope('PLA', e.zmax)]; }
+      if (ent === 'IfcSlab') { if (e.zmin >= n7inf || e.zmax > n7inf + 0.25 || /TEJA|DOS AGUAS|INCLINAD/.test(t)) return ['CUB', niv7('CUB')]; if (e.zmax <= topeCim + 0.2) return ['CTP', n1ctp]; return ['PLA', porTope('PLA', e.zmax)]; }
       return [null, null];
     };
   }
@@ -191,7 +201,7 @@ const Core = (function () {
       else { const [el, nv] = clas(e); cc = el && nv ? `CC-${nv}-${el}` : null; if (!ids.has(cc)) cc = 'SIN-CLASIFICAR'; fuente = 'Clasificado por tipo IFC y cota'; porCota++; }
       const k = cc + '|' + e.tipo + '|' + e.ent;
       if (!G.has(k)) G.set(k, { cc, tipo: e.tipo, ent: e.ent, n: 0, vol: 0, area: 0, zmin: 1e9, zmax: -1e9, pisos: new Set(), fuentes: new Set() });
-      const g = G.get(k); g.n++; g.vol += e.vol; g.area += e.area; g.zmin = Math.min(g.zmin, e.zmin); g.zmax = Math.max(g.zmax, e.zmax); if (e.piso) g.pisos.add(e.piso); g.fuentes.add(fuente);
+      const g = G.get(k); g.n++; g.vol += e.vol; g.area += (cc === 'CC-N7-CUB' && e.ent === 'IfcSlab' && e.areaTop > 0) ? e.areaTop : e.area; g.zmin = Math.min(g.zmin, e.zmin); g.zmax = Math.max(g.zmax, e.zmax); if (e.piso) g.pisos.add(e.piso); g.fuentes.add(fuente);
     }
     const cmap = Object.fromEntries(cuentas.map(c => [c.ID_Cuenta_Control, c]));
     const filas = [...G.values()].map(g => [g.cc, cmap[g.cc]?.ID_Actividad || '', cmap[g.cc]?.ID_Nivel || '', g.tipo, g.ent, [...g.pisos].sort().join(', '),
