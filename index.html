@@ -159,7 +159,7 @@ function pintar(r){
   if(r.preciosCambiados) av.push('<div class="okb">Usaste '+r.preciosCambiados+' precio(s) distinto(s) a los de referencia. Van dentro del Excel descargado.</div>');
   const est=r.porCC.filter(c=>c.estimado);
   if(est.length) av.push('<div class="warnb">Estas cuentas no vienen en el IFC y siguen con cantidad ESTIMADA: '+est.map(c=>esc(c.id)).join(', ')+'. Cuando las modeles en Revit, se llenan solas.</div>');
-  av.push('<p class="mut">'+r.deRevit+' elementos traían el parámetro Cuenta_Control válido; '+r.porCota+' se asignaron por tipo y altura.'+(r.sinVol?' '+r.sinVol+' elementos no traían volumen (marca "cantidades base" al exportar).':'')+' Esquema '+esc(r.schema)+'.</p>');
+  av.push('<p class="mut">'+r.deRevit+' elementos traían el parámetro Cuenta_Control válido; '+r.porCota+' se asignaron por tipo y altura.'+(r.ccOtro?' ('+r.ccOtro+' traían Cuenta_Control con otro código, p. ej. '+esc((r.ccEj||[]).join(', '))+'; la app espera CC-N#-ELEM, por eso se reasignaron por altura.)':'')+(r.sinVol?' '+r.sinVol+' elementos no traían volumen (marca "cantidades base" al exportar).':'')+' Esquema '+esc(r.schema)+'.</p>');
   $('avisos').innerHTML=av.join('');
   $('tNiv').tBodies[0].innerHTML=r.pisos.map(p=>'<tr><td>'+esc(p.nombre)+'</td><td class="n">'+f2(p.cota)+'</td></tr>').join('');
   $('nivExcel').textContent='Niveles del Excel: '+r.niveles.map(n=>n.ID_Nivel+' '+n.Nombre_Nivel+' de '+f2(n.Cota_Inferior_m)+' a '+f2(n.Cota_Superior_m)+' m').join(' · ')+'.';
