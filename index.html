@@ -46,6 +46,8 @@ th{font-weight:600;color:var(--mut);background:var(--soft)}td.n{text-align:right
 .okb{border-left:4px solid var(--c1);padding:10px 14px;background:var(--soft);border-radius:8px;margin:12px 0}
 details{margin-top:12px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
 .scroll{overflow-x:auto}.hide{display:none}
+.rg{min-width:1150px}.rg input,.rg select{font:14px var(--font);min-height:38px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);width:100%}.rg td{vertical-align:top;padding:4px}.rg button{min-height:36px;padding:4px 10px;font-size:14px}.rg .n{width:2.5em;color:var(--mut);padding-top:12px}
+label.chk{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600}label.chk input{width:20px;height:20px}
 input.pre{font:15px var(--font);min-height:40px;width:10em;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);text-align:right}input.pre.mod{border-color:var(--c2);background:#f1ecfe}
 footer{border-top:1px solid var(--line);padding-top:14px;margin-top:8px;padding-left:max(5vw,16px);padding-right:max(5vw,16px);padding-bottom:0}footer{padding-bottom:28px;:0 max(5vw,16px) 28px;color:var(--mut);font-size:13px}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}}
@@ -60,10 +62,16 @@ footer{border-top:1px solid var(--line);padding-top:14px;margin-top:8px;padding-
 <main><div class="wrap">
 <section class="card">
 <h2>1. Sube el IFC</h2>
-<p class="mut">Todo sale del modelo: la página lee el IFC exportado de Revit y genera las cuentas de control por nivel, el presupuesto, el cronograma, el PUC y OmniClass. Se procesa en tu navegador; el archivo no se envía a ningún servidor.</p>
+<p class="mut">Puedes subir el IFC <b>sin ningún código</b>: la página codifica cada elemento (cuenta de control, actividad, nivel, OmniClass y PUC) con las reglas de abajo y la base de datos del Excel. Luego genera las cuentas de control por nivel, el presupuesto, el cronograma, el PUC y OmniClass. Se procesa en tu navegador; el archivo no se envía a ningún servidor.</p>
 <label class="drop" id="drop" tabindex="0"><b>Arrastra aquí el archivo .ifc</b><span class="mut">o haz clic para elegirlo</span><input type="file" id="fIfc" accept=".ifc" class="hide"></label>
 <p id="estado">Cargando el lector de IFC…</p>
 <div id="error" class="err hide" role="alert"></div>
+<label class="chk"><input type="checkbox" id="chkIgn"> Codificar todo con las reglas, aunque el IFC ya traiga Cuenta_Control</label>
+<details id="detReg"><summary>Reglas de codificación automática (puedes cambiarlas)</summary>
+<p class="mut">Se revisan de arriba hacia abajo y gana la <b>primera</b> que cumple. Vacío = cualquiera; varias opciones se separan con | (por ejemplo IfcBeam|IfcMember). Elemento + nivel forman la cuenta CC-nivel-elemento; la actividad, el OmniClass y el PUC salen del Excel (hojas Cuentas_Control y APU_PUC). Las partes de una escalera cuentan como IfcStair y las de una cubierta de Revit como IfcRoof. Los cambios quedan guardados en este navegador.</p>
+<div class="scroll"><table class="rg" id="tReg"><thead><tr><th>#</th><th>Entidad IFC</th><th>Tipo contiene</th><th>Material contiene</th><th>Altura</th><th>Elemento</th><th>Nivel</th><th>Nota</th><th></th></tr></thead><tbody></tbody></table></div>
+<div class="row" style="margin-top:10px"><button class="sec" id="bRegAdd" type="button">Agregar regla</button><button class="sec" id="bRegReset" type="button">Volver a las reglas de referencia</button><span class="mut" id="regTxt"></span></div>
+</details>
 <details id="detPre"><summary>Precios por unidad, m3 o m2 (puedes cambiarlos)</summary>
 <p class="mut">Son los precios de referencia del Excel (hoja APU_PUC). Si cambias uno, todo se recalcula y el Excel descargado sale con tus precios. Quedan guardados en este navegador.</p>
 <div class="scroll"><table class="stack" id="tPre"><thead><tr><th>Elemento</th><th>Recurso</th><th>PUC</th><th>Unidad</th><th>COP por unidad</th></tr></thead><tbody></tbody></table></div>
@@ -78,8 +86,13 @@ footer{border-top:1px solid var(--line);padding-top:14px;margin-top:8px;padding-
 <div class="kpi"><b id="kVol"></b><span>volumen de concreto</span></div>
 <div class="kpi"><b id="kElem"></b><span>elementos leídos del IFC</span></div>
 </div>
-<div class="row" style="margin-bottom:16px"><button id="bDesc" type="button">Descargar Excel</button><button id="bCsv" type="button" class="sec">Descargar CSV para la página de Oscar</button><span id="descTxt" class="mut"></span></div>
+<div class="row" style="margin-bottom:16px"><button id="bDesc" type="button">Descargar Excel</button><button id="bIfc" type="button" class="sec">Descargar IFC codificado</button><button id="bCsv" type="button" class="sec">Descargar CSV para la página de Oscar</button><span id="descTxt" class="mut"></span></div>
 <div id="avisos"></div>
+<section class="card" id="cCod"><h2>Codificación automática <span class="mut" id="codT" style="font-weight:400;font-size:14px"></span></h2>
+<div id="codAv"></div>
+<div class="scroll"><table class="stack" id="tCod"><thead><tr><th>Cuenta de control</th><th>Actividad</th><th>OmniClass</th><th>PUC</th><th>Elementos</th><th>Tipos de Revit</th><th>Regla</th></tr></thead><tbody></tbody></table></div>
+<p class="mut" style="margin-top:10px;font-size:14px">El IFC codificado lleva estos códigos en el conjunto de propiedades Pset_ControlObra_EVM de cada elemento (si el IFC traía códigos, se conservan con el sufijo _anterior). El detalle por elemento está en codificacion_elementos.csv dentro del zip de CSV.</p>
+</section>
 <div class="chips" id="chips" role="group" aria-label="Filtrar por nivel"></div>
 <div class="grid2">
 <section class="card"><h2>Presupuesto por nivel</h2><div id="gBar"></div></section>
@@ -97,6 +110,7 @@ footer{border-top:1px solid var(--line);padding-top:14px;margin-top:8px;padding-
 <div id="tip"></div>
 <script src="jszip.min.js"></script>
 <script src="web-ifc-api-iife.js"></script>
+<script src="reglas.js"></script>
 <script src="core.js"></script>
 <script src="plantilla.js"></script>
 <script src="logos.js"></script>
@@ -113,7 +127,10 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 const tip=$('tip');
 document.addEventListener('mousemove',e=>{const t=e.target.closest&&e.target.closest('[data-tip]');if(!t){tip.style.display='none';return}tip.innerHTML=t.dataset.tip;tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-300)+'px';tip.style.top=(e.clientY+14)+'px'});
 let api=null, base=null, baseNombre='Entregables_Control_Obra.xlsx', salida=null, salidaNombre='', dl=null;
-let apuBase=[], precios={}, ifcCache=null, ultimoNombre='', csvZip=null, csvNombre='';
+let apuBase=[], precios={}, ifcCache=null, ultimoNombre='', csvZip=null, csvNombre='', ifcCod=null;
+const LSR='reglas_codif_v1', REF=JSON.parse(JSON.stringify(window.REGLAS_CODIFICACION||[]));
+let reglas; try{reglas=JSON.parse(localStorage.getItem(LSR)||'null')}catch(e){} if(!Array.isArray(reglas)) reglas=JSON.parse(JSON.stringify(REF));
+const guardarReglas=()=>{try{if(JSON.stringify(reglas)===JSON.stringify(REF))localStorage.removeItem(LSR);else localStorage.setItem(LSR,JSON.stringify(reglas))}catch(e){}};
 const LS='precios_ifc_excel_v1';
 try{precios=JSON.parse(localStorage.getItem(LS)||'{}')||{}}catch(e){precios={}}
 const guardar=()=>{try{localStorage.setItem(LS,JSON.stringify(precios))}catch(e){}};
@@ -125,7 +142,7 @@ async function iniciar(){
     const bin=atob(window.PLANTILLA_B64); const u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i); base=u.buffer;
     apuBase=await Core.leerPlantilla(JSZip,base.slice(0));
     for(const k of Object.keys(precios)) if(!apuBase.some(a=>a.id===k)) delete precios[k];
-    pintarPrecios();
+    pintarPrecios(); pintarReglas();
     st('Listo. Sube un IFC.');
   }catch(e){st('');err('No se pudo cargar el lector de IFC en este navegador. Prueba con Chrome o Edge actualizados. Detalle: '+(e.message||e));}
 }
@@ -139,10 +156,10 @@ async function correr(file,reusar){
   try{
     let bytes=null;
     if(!reusar){ifcCache=null;ultimoNombre=file.name;st('Leyendo '+file.name+' ('+f2(file.size/1048576)+' MB)…');bytes=new Uint8Array(await file.arrayBuffer());await new Promise(r=>setTimeout(r,30));}
-    const {salida:s,csvZip:cz,ifcData,resumen}=await Core.procesar({api,W:WebIFC,JSZip,ifcBytes:bytes,ifcData:reusar?ifcCache:null,ifcNombre:ultimoNombre,xlsxBuf:base.slice(0),progreso:t=>st(t),precios});
-    ifcCache=ifcData; csvZip=cz; csvNombre='CSV_pagina_Oscar_'+ultimoNombre.replace(/\.ifc$/i,'')+'.zip';
+    const {salida:s,csvZip:cz,ifcData,resumen,ifcCodificado:ic}=await Core.procesar({api,W:WebIFC,JSZip,ifcBytes:bytes,ifcData:reusar?ifcCache:null,ifcNombre:ultimoNombre,xlsxBuf:base.slice(0),progreso:t=>st(t),precios,reglas,ignorarIfc:$('chkIgn').checked});
+    ifcCache=ifcData; csvZip=cz; ifcCod=ic; csvNombre='CSV_pagina_Oscar_'+ultimoNombre.replace(/\.ifc$/i,'')+'.zip';
     salida=s; salidaNombre=baseNombre.replace(/\.xlsx$/i,'')+'_'+ultimoNombre.replace(/\.ifc$/i,'')+'.xlsx';
-    pintar(resumen); st(reusar?'Precios actualizados.':'Listo: '+ultimoNombre+' procesado.');
+    pintar(resumen); st(reusar?'Actualizado.':'Listo: '+ultimoNombre+' procesado.');
   }catch(e){st('');err(e.message||String(e));}
 }
 
@@ -159,12 +176,45 @@ function pintar(r){
   if(r.preciosCambiados) av.push('<div class="okb">Usaste '+r.preciosCambiados+' precio(s) distinto(s) a los de referencia. Van dentro del Excel descargado.</div>');
   const est=r.porCC.filter(c=>c.estimado);
   if(est.length) av.push('<div class="warnb">Estas cuentas no vienen en el IFC y siguen con cantidad ESTIMADA: '+est.map(c=>esc(c.id)).join(', ')+'. Cuando las modeles en Revit, se llenan solas.</div>');
-  av.push('<p class="mut">'+r.deRevit+' elementos traían el parámetro Cuenta_Control válido; '+r.porCota+' se asignaron por tipo y altura.'+(r.ccOtro?' ('+r.ccOtro+' traían Cuenta_Control con otro código, p. ej. '+esc((r.ccEj||[]).join(', '))+'; la app espera CC-N#-ELEM, por eso se reasignaron por altura.)':'')+(r.sinVol?' '+r.sinVol+' elementos no traían volumen (marca "cantidades base" al exportar).':'')+' Esquema '+esc(r.schema)+'.</p>');
+  av.push('<p class="mut">'+r.deRevit+' elementos traían el parámetro Cuenta_Control válido; '+r.porCota+' se codificaron con las reglas.'+(r.ccOtro?' ('+r.ccOtro+' traían Cuenta_Control con otro código, p. ej. '+esc((r.ccEj||[]).join(', '))+'; la app espera CC-N#-ELEM, por eso se codificaron con las reglas.)':'')+(r.sinVol?' '+r.sinVol+' elementos no traían volumen (marca "cantidades base" al exportar).':'')+' Esquema '+esc(r.schema)+'.</p>');
   $('avisos').innerHTML=av.join('');
   $('tNiv').tBodies[0].innerHTML=r.pisos.map(p=>'<tr><td>'+esc(p.nombre)+'</td><td class="n">'+f2(p.cota)+'</td></tr>').join('');
   $('nivExcel').textContent='Niveles del Excel: '+r.niveles.map(n=>n.ID_Nivel+' '+n.Nombre_Nivel+' de '+f2(n.Cota_Inferior_m)+' a '+f2(n.Cota_Superior_m)+' m').join(' · ')+'.';
+  pintarCod(r.codificacion);
   $('resultado').classList.remove('hide'); graficos();
 }
+function pintarCod(c){
+  if(!c) return;
+  const sin=c.total-c.codificados;
+  $('codT').textContent='('+c.codificados+' de '+c.total+' elementos)';
+  $('codAv').innerHTML=(sin?'<div class="warnb"><b>'+sin+' elementos quedaron sin clasificar.</b> Agrega o ajusta una regla para ellos.<div class="scroll"><table style="margin-top:8px"><thead><tr><th>Entidad</th><th>Tipo</th><th>Material</th><th>Elementos</th><th>Cotas m</th><th>Motivo</th></tr></thead><tbody>'+
+    c.sin.map(x=>'<tr><td>'+esc(x.ent)+'</td><td>'+esc(x.tipo)+'</td><td>'+esc(x.material||'')+'</td><td class="n">'+x.n+'</td><td class="n">'+f2(x.zmin)+' a '+f2(x.zmax)+'</td><td>'+esc(x.motivo)+'</td></tr>').join('')+'</tbody></table></div></div>'
+    :'<div class="okb">Todos los elementos del IFC quedaron codificados'+(c.porRegla.ifc?' ('+c.porRegla.ifc+' con el código que ya traían de Revit)':' con las reglas')+'.</div>');
+  $('tCod').tBodies[0].innerHTML=c.porCC.map(x=>'<tr><td>'+esc(x.cc)+'</td><td>'+esc(x.act)+'</td><td>'+esc(x.omni)+'</td><td>'+esc(x.puc)+'</td><td class="n">'+x.n+'</td><td>'+esc(x.tipos.join(', '))+'</td><td>'+esc(x.reglas.map(k=>k==='Revit'?'Revit':'#'+k).join(', '))+'</td></tr>').join('');
+}
+/* editor de reglas */
+const COTAS=Core.COTAS;
+function pintarReglas(){
+  const els=(apuBase.elementos||[]), nivs=(apuBase.niveles||[]);
+  const opt=(v,lista)=>lista.map(([k,t])=>'<option value="'+esc(k)+'"'+(k===v?' selected':'')+'>'+esc(t)+'</option>').join('');
+  const elOpts=els.map(e=>[e.id,e.id+' · '+e.nombre]); const nvOpts=[['tope','Según cota superior'],['base','Según cota inferior']].concat(nivs.map(n=>[n.id,n.id+' '+n.nombre]));
+  $('tReg').tBodies[0].innerHTML=reglas.map((r,i)=>{
+    const eo=elOpts.some(o=>o[0]===r.elem)?elOpts:elOpts.concat([[r.elem,r.elem]]), no=nvOpts.some(o=>o[0]===r.nivel)?nvOpts:nvOpts.concat([[r.nivel,r.nivel]]);
+    return '<tr data-i="'+i+'"><td class="n">'+(i+1)+'</td><td><input data-k="entidad" value="'+esc(r.entidad||'')+'" placeholder="cualquiera" aria-label="Entidad IFC, regla '+(i+1)+'"></td>'+
+    '<td><input data-k="tipo" value="'+esc(r.tipo||'')+'" aria-label="Tipo contiene, regla '+(i+1)+'"></td><td><input data-k="material" value="'+esc(r.material||'')+'" aria-label="Material contiene, regla '+(i+1)+'"></td>'+
+    '<td><select data-k="cota" aria-label="Altura, regla '+(i+1)+'">'+opt(r.cota||'',Object.entries(COTAS))+'</select></td>'+
+    '<td><select data-k="elem" aria-label="Elemento, regla '+(i+1)+'">'+opt(r.elem,eo)+'</select></td><td><select data-k="nivel" aria-label="Nivel, regla '+(i+1)+'">'+opt(r.nivel,no)+'</select></td>'+
+    '<td><input data-k="nota" value="'+esc(r.nota||'')+'" aria-label="Nota, regla '+(i+1)+'"></td>'+
+    '<td style="white-space:nowrap"><button class="sec" data-a="up" type="button" aria-label="Subir regla '+(i+1)+'">↑</button> <button class="sec" data-a="down" type="button" aria-label="Bajar regla '+(i+1)+'">↓</button> <button class="sec" data-a="del" type="button" aria-label="Borrar regla '+(i+1)+'">✕</button></td></tr>'}).join('');
+  const cambio=JSON.stringify(reglas)!==JSON.stringify(REF); $('regTxt').textContent=reglas.length+' reglas'+(cambio?' (cambiadas por ti)':' (de referencia)')+'.';
+}
+const reglasCambiaron=()=>{guardarReglas();pintarReglas();if(ifcCache)correr(null,true)};
+$('tReg').addEventListener('change',e=>{const t=e.target,tr=t.closest('tr');if(!tr||!t.dataset.k)return;reglas[+tr.dataset.i][t.dataset.k]=t.value.trim();reglasCambiaron()});
+$('tReg').addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b)return;const i=+b.closest('tr').dataset.i,a=b.dataset.a;
+  if(a==='del')reglas.splice(i,1);else{const j=a==='up'?i-1:i+1;if(j<0||j>=reglas.length)return;[reglas[i],reglas[j]]=[reglas[j],reglas[i]]}reglasCambiaron()});
+$('bRegAdd').addEventListener('click',()=>{reglas.push({entidad:'',tipo:'',material:'',cota:'',elem:(apuBase.elementos||[{id:''}])[0].id,nivel:'tope',nota:'Regla nueva'});reglasCambiaron()});
+$('bRegReset').addEventListener('click',()=>{reglas=JSON.parse(JSON.stringify(REF));reglasCambiaron()});
+$('chkIgn').addEventListener('change',()=>{if(ifcCache)correr(null,true)});
 function graficos(){
   const r=R; if(!r) return;
   $('chips').innerHTML=['<button class="chip'+(sel?'':' on')+'" data-n="">Todos los niveles</button>'].concat(r.porNivel.map((n,i)=>'<button class="chip'+(sel===n.id?' on':'')+'" data-n="'+n.id+'">'+esc(n.id)+' '+esc(n.nombre)+'</button>')).join('');
@@ -238,6 +288,7 @@ async function bajar(nombre,datos,mime){
 /*FIN_BAJAR*/
 const XLSX_MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 $('bDesc').addEventListener('click',async()=>{if(salida)$('descTxt').textContent=await bajar(salidaNombre,salida,XLSX_MIME)});
+$('bIfc').addEventListener('click',async()=>{if(ifcCod)$('descTxt').textContent=await bajar(ultimoNombre.replace(/\.ifc$/i,'')+'_codificado.ifc',ifcCod,'application/octet-stream')});
 $('bCsv').addEventListener('click',async()=>{if(csvZip)$('descTxt').textContent=await bajar(csvNombre,csvZip,'application/zip')});
 const drop=$('drop');
 drop.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('fIfc').click()}});
