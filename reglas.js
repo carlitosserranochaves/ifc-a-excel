@@ -14,7 +14,7 @@
    Con elem + nivel se forma la cuenta CC-<nivel>-<elem>; la actividad, OmniClass y PUC salen del Excel. */
 window.REGLAS_CODIFICACION = [
   { entidad: 'IfcStair|IfcStairFlight|IfcRamp|IfcRampFlight', tipo: '', material: '', cota: '', elem: 'ESC', nivel: 'base', nota: 'Escaleras y rampas, por el piso donde arrancan' },
-  { entidad: '', tipo: 'ESCALERA|STAIR', material: '', cota: '', elem: 'ESC', nivel: 'base', nota: 'Cualquier elemento con tipo de escalera' },
+  { entidad: '', tipo: 'ESCALERA|STAIR|ZANCA|DESCANSILLO', material: '', cota: '', elem: 'ESC', nivel: 'base', nota: 'Cualquier elemento con tipo de escalera' },
   { entidad: 'IfcFooting', tipo: '', material: '', cota: '', elem: 'ZAP', nivel: 'N0', nota: 'Zapatas' },
   { entidad: 'IfcRoof', tipo: '', material: '', cota: '', elem: 'CUB', nivel: 'N7', nota: 'Cubierta hecha con la herramienta Cubierta de Revit' },
   { entidad: 'IfcWall', tipo: '', material: '', cota: 'cubierta', elem: 'CUL', nivel: 'N7', nota: 'Muros que arrancan en la cubierta liviana: culatas' },

@@ -98,19 +98,23 @@ const Core = (function () {
       for (const id of lst(api.GetLineIDsWithType(m, W[E]))) {
         const l = get(id); visto.add(id);
         let ent = PRETTY[E];
-        const p = padre[id]; let pl = null; try { pl = p ? api.GetLine(m, p, false) : null; } catch (e) {}
-        const pType = pl ? String(api.GetNameFromTypeCode(pl.type)).toUpperCase() : '';
-        if (/^IFC(STAIR|RAMP)$/.test(pType)) ent = 'IfcStair';
-        if (/^IFCROOF$/.test(pType) || E === 'IFCROOF') ent = 'IfcRoof';
+        const p = padre[id];
+        // sube por toda la cadena de agregación (p. ej. zanca → tramo → escalera) para saber si es parte de una escalera o cubierta
+        const ances = []; for (let q = p, k = 0; q != null && k < 6; q = padre[q], k++) ances.push(q);
+        const tipoDeId = q => { try { return String(api.GetNameFromTypeCode(api.GetLineType(m, q))).toUpperCase(); } catch (e) { return ''; } };
+        const aTypes = ances.map(tipoDeId);
+        if (aTypes.some(t => /^IFC(STAIR|RAMP)$/.test(t))) ent = 'IfcStair';
+        if (aTypes.includes('IFCROOF') || E === 'IFCROOF') ent = 'IfcRoof';
+        const deAnc = mapa => { for (const q of ances) if (mapa[q] != null && mapa[q] !== '') return mapa[q]; return null; };
         if ((E === 'IFCSTAIR' || E === 'IFCRAMP' || E === 'IFCROOF') && conPartes.has(id)) continue; // se cuentan sus partes
         const vol = volDe[id] || 0;
         const area = (ent === 'IfcWall' ? (areaMuro[id] ?? areaDe[id]) : (areaDe[id] ?? areaMuro[id])) || 0;
         const box = bb[id] || (p && bb[p]) || null;
-        const sto = pisoDe[id] || (p ? pisoDe[p] : null) || '';
+        const sto = pisoDe[id] || deAnc(pisoDe) || '';
         const cotaPiso = (pisos.find(s => s.nombre === sto) || {}).cota || 0;
         elems.push({ id, ent, entIfc: PRETTY[E], tipo: tipoDe[id] || val(l.ObjectType) || val(l.Name) || PRETTY[E], vol, area,
           zmin: box ? box[0] : cotaPiso, zmax: box ? box[1] : cotaPiso, areaTop: box ? (box[2] || 0) : 0, sinGeom: !box, piso: sto,
-          cc: ccDe[id] || (p ? ccDe[p] : null) || null, gid: val(l.GlobalId) || '',
+          cc: ccDe[id] || deAnc(ccDe) || null, gid: val(l.GlobalId) || '',
           material: matDe[id] || matDe[tipoIdDe[id]] || (p ? (matDe[p] || matDe[tipoIdDe[p]]) : '') || '' });
       }
     }
