@@ -62,7 +62,7 @@ footer{border-top:1px solid var(--line);padding-top:14px;margin-top:8px;padding-
 <main><div class="wrap">
 <section class="card">
 <h2>1. Sube el IFC</h2>
-<p class="mut">Puedes subir el IFC <b>sin ningún código</b>: la página codifica cada elemento (cuenta de control, actividad, nivel, OmniClass y PUC) con las reglas de abajo y la base de datos del Excel. Luego genera las cuentas de control por nivel, el presupuesto, el cronograma, el PUC y OmniClass. Se procesa en tu navegador; el archivo no se envía a ningún servidor.</p>
+<p class="mut">Puedes subir el IFC <b>sin ningún código</b>: la página asigna a cada elemento su cuenta de control con las reglas de abajo; de esa única cuenta salen la actividad, el nivel, el OmniClass y el PUC, según la base de datos del Excel. Luego genera las cuentas de control por nivel, el presupuesto, el cronograma, el PUC y OmniClass. Se procesa en tu navegador; el archivo no se envía a ningún servidor.</p>
 <label class="drop" id="drop" tabindex="0"><b>Arrastra aquí el archivo .ifc</b><span class="mut">o haz clic para elegirlo</span><input type="file" id="fIfc" accept=".ifc" class="hide"></label>
 <p id="estado">Cargando el lector de IFC…</p>
 <div id="error" class="err hide" role="alert"></div>
@@ -91,7 +91,7 @@ footer{border-top:1px solid var(--line);padding-top:14px;margin-top:8px;padding-
 <section class="card" id="cCod"><h2>Codificación automática <span class="mut" id="codT" style="font-weight:400;font-size:14px"></span></h2>
 <div id="codAv"></div>
 <div class="scroll"><table class="stack" id="tCod"><thead><tr><th>Cuenta de control</th><th>Actividad</th><th>OmniClass</th><th>PUC</th><th>Elementos</th><th>Tipos de Revit</th><th>Regla</th></tr></thead><tbody></tbody></table></div>
-<p class="mut" style="margin-top:10px;font-size:14px">El IFC codificado lleva estos códigos en el conjunto de propiedades Pset_ControlObra_EVM de cada elemento (si el IFC traía códigos, se conservan con el sufijo _anterior). El detalle por elemento está en codificacion_elementos.csv dentro del zip de CSV.</p>
+<p class="mut" style="margin-top:10px;font-size:14px">El IFC codificado lleva un solo código por elemento: Cuenta_Control, en Pset_ControlObra_EVM (si el IFC traía códigos, se conservan con el sufijo _anterior). La actividad, el nivel, el OmniClass y el PUC salen de esa cuenta en el Excel y los CSV. El detalle por elemento está en codificacion_elementos.csv dentro del zip de CSV.</p>
 </section>
 <div class="chips" id="chips" role="group" aria-label="Filtrar por nivel"></div>
 <div class="grid2">

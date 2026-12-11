@@ -242,19 +242,20 @@ const Core = (function () {
   const nuevoGid = () => { let s = B64[Math.floor(Math.random() * 4)]; for (let i = 1; i < 22; i++) s += B64[Math.floor(Math.random() * 64)]; return s; };
   const stepTxt = t => "'" + [...String(t)].map(ch => { const c = ch.codePointAt(0); if (ch === "'") return "''"; if (ch === '\\') return '\\\\'; if (c >= 32 && c < 127) return ch;
     if (c <= 0xffff) return '\\X2\\' + c.toString(16).toUpperCase().padStart(4, '0') + '\\X0\\'; return '\\X4\\' + c.toString(16).toUpperCase().padStart(8, '0') + '\\X0\\'; }).join('') + "'";
-  const CAMPOS_IFC = ['Cuenta_Control', 'ID_Actividad', 'ID_Nivel', 'ID_Elemento', 'Codigo_OmniClass', 'Codigos_PUC', 'Fuente_Codificacion'];
+  const CAMPOS_IFC = ['Cuenta_Control']; // un solo código: lo demás (actividad, nivel, OmniClass, PUC) se deriva de la cuenta en el Excel
+  const CAMPOS_VIEJOS = ['Cuenta_Control', 'ID_Actividad', 'ID_Nivel', 'ID_Elemento', 'Codigo_OmniClass', 'Codigos_PUC', 'Fuente_Codificacion', 'Codigo_EDT', 'Centro_Costo_ERP', 'Codigo_Item_Presupuesto'];
   function ifcCodificado(bytes, cod) {
     if (!bytes) return null;
     let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
     // los códigos que ya traía el IFC se conservan con otro nombre para que no se confundan con los nuevos
-    const viejos = new RegExp(`(IFCPROPERTYSINGLEVALUE\\(')(${CAMPOS_IFC.join('|')}|Codigo_EDT|Centro_Costo_ERP|Codigo_Item_Presupuesto)(')`, 'g');
+    const viejos = new RegExp(`(IFCPROPERTYSINGLEVALUE\\(')(${CAMPOS_VIEJOS.join('|')})(')`, 'g');
     s = s.replace(viejos, '$1$2_anterior$3').replace(/(IFCPROPERTYSET\('[^']*',[^,]*,')Pset_ControlObra_EVM(')/g, '$1Pset_ControlObra_EVM_anterior$2');
     let n = 0; const re = /#(\d+)\s*=/g; let mm; while ((mm = re.exec(s))) if (+mm[1] > n) n = +mm[1];
     const oh = (/#(\d+)\s*=\s*IFCOWNERHISTORY\(/.exec(s) || [])[1]; const OH = oh ? '#' + oh : '$';
     const grupos = new Map();
     for (const x of cod.lista) {
-      const fuente = x.fuente === 'Regla de codificación' ? (x.regla >= 0 ? `Regla ${x.regla + 1}` : 'Sin regla') : 'Parámetro de Revit';
-      const vals = [x.cc, x.act, x.nivel, x.elem, x.omni, x.puc, fuente]; const k = vals.join('\u0001');
+      if (x.cc === 'SIN-CLASIFICAR') continue; // sin cuenta: no se marca, para no inventar un código
+      const vals = [x.cc]; const k = vals.join('\u0001');
       if (!grupos.has(k)) grupos.set(k, { vals, ids: [] }); grupos.get(k).ids.push(x.e.id);
     }
     const L = [];
